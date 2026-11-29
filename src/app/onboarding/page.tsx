@@ -14,6 +14,7 @@ export default function Onboarding() {
   const [_uid, setUid] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -25,17 +26,14 @@ export default function Onboarding() {
           router.replace("/login");
           return;
         }
-        // If the account already has a venue (e.g. signup created it but the
-        // redirect was interrupted), go there instead of asking for the name
-        // again. This also stops duplicate restaurants on refresh.
         try {
           const existing = firstBusinessPath(await getOwnerBusinesses(uid));
           if (existing) {
             router.replace(existing);
             return;
           }
-        } catch {
-          /* business lookup failed — let them retry by creating one */
+        } catch (e) {
+          if (active) setLoadError((e as Error).message || "Could not load your restaurant.");
         }
         if (!active) return;
         setUid(uid);
@@ -96,6 +94,20 @@ export default function Onboarding() {
               </div>
             </div>
 
+            {loadError ? (
+              <div className="mt-6 space-y-4">
+                <p className="rounded-xl border border-red-400/30 bg-red-400/10 p-3.5 text-sm text-red-300">
+                  {loadError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="btn-gold w-full rounded-full py-3.5 font-bold cursor-pointer active:scale-[0.98] transition-transform touch-manipulation"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
             <form onSubmit={submit} className="mt-6 space-y-4">
               <div onClick={() => inputRef.current?.focus()}>
                 <label className="label-lux cursor-pointer" htmlFor="ob-name">Restaurant name</label>
@@ -121,6 +133,7 @@ export default function Onboarding() {
                 )}
               </button>
             </form>
+            )}
             <div className="mt-5 flex items-center justify-between text-xs text-neutral-400 relative z-30">
               <Link href="/" className="hover:text-neutral-300">← Back home</Link>
               <button

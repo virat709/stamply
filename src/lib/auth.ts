@@ -370,15 +370,12 @@ export async function resetOwnerPassword(email: string): Promise<AuthResult> {
   }
 }
 
-/** Where should this owner land after sign-in? */
+/** Where should this owner land after sign-in?
+ *  Only routes to /onboarding when the store confirms 0 businesses;
+ *  errors propagate so the UI shows them instead of looping into onboarding. */
 export async function firstDashboardPath(uid: string): Promise<string> {
-  try {
-    const path = firstBusinessPath(await getOwnerBusinesses(uid));
-    if (path) return path;
-  } catch {
-    /* fallback to onboarding if fetching businesses failed */
-  }
-  return "/onboarding";
+  const path = firstBusinessPath(await getOwnerBusinesses(uid));
+  return path ?? "/onboarding";
 }
 
 /** Used by /onboarding: create a business for an owner who somehow has none. */

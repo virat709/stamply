@@ -66,22 +66,27 @@ export default function Login() {
   useEffect(() => {
     async function init() {
       if (didAutoRedirect.current) return;
-      // 1. Collect any pending Google redirect result first.
-      const redirectRes = await handleGoogleRedirectResult();
-      if (didAutoRedirect.current) return;
-      if (redirectRes?.ok && redirectRes.uid) {
-        didAutoRedirect.current = true;
-        router.replace(await firstDashboardPath(redirectRes.uid));
-        return;
-      }
-      if (redirectRes && !redirectRes.ok && redirectRes.error) {
-        setError(redirectRes.error);
-      }
-      // 2. Already signed in from a previous session.
-      const uid = await currentOwner();
-      if (uid && !didAutoRedirect.current) {
-        didAutoRedirect.current = true;
-        router.replace(await firstDashboardPath(uid));
+      try {
+        // 1. Collect any pending Google redirect result first.
+        const redirectRes = await handleGoogleRedirectResult();
+        if (didAutoRedirect.current) return;
+        if (redirectRes?.ok && redirectRes.uid) {
+          didAutoRedirect.current = true;
+          router.replace(await firstDashboardPath(redirectRes.uid));
+          return;
+        }
+        if (redirectRes && !redirectRes.ok && redirectRes.error) {
+          setError(redirectRes.error);
+        }
+        // 2. Already signed in from a previous session.
+        const uid = await currentOwner();
+        if (uid && !didAutoRedirect.current) {
+          didAutoRedirect.current = true;
+          router.replace(await firstDashboardPath(uid));
+        }
+      } catch (e) {
+        didAutoRedirect.current = false;
+        setError((e as Error).message || "Could not open your console — try again.");
       }
     }
     init();
@@ -122,8 +127,11 @@ export default function Login() {
           setError(res.error ?? "Could not create the account.");
           return;
         }
+        if (res.setupError) {
+          setError(res.setupError);
+          return;
+        }
         const path = res.business?.id ? `/dashboard/${res.business.id}` : await firstDashboardPath(res.uid!);
-        if (res.setupError) setInfo(res.setupError);
         router.push(path); // straight into their brand-new dashboard
       } else {
         const res = await signInOwner(email, password, rememberMe);
