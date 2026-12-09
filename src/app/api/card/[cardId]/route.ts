@@ -46,6 +46,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ cardId: 
         currentStamps: card.currentStamps,
         totalRedemptions: card.totalRedemptions,
         businessId: card.businessId,
+        claimRequestedAt: card.claimRequestedAt ?? null,
       },
       // Trim the business document to public fields only.
       business: {

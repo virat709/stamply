@@ -3,6 +3,7 @@ import type {
   Business,
   BusinessStats,
   Customer,
+  ReadyRedemption,
   Review,
   StampCard,
   StampToken,
@@ -122,6 +123,8 @@ export interface Store {
   /** Validate + consume a counter code and apply the stamp in one atomic op. */
   stampWithToken(businessId: string, code: string, customerId: string, maxStamps?: number): Promise<StampCard | string>;
   addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string>;
+  requestRewardClaim(businessId: string, cardId: string): Promise<StampCard | string>;
+  listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]>;
   redeemReward(businessId: string, cardId: string): Promise<StampCard | string>;
   // counter tokens
   createToken(businessId: string): Promise<StampToken>;

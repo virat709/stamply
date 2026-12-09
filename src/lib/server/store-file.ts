@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import type { Business, BusinessStats, Customer, Review, StampCard, StampToken, VerificationRequest } from "@/lib/types";
+import type { Business, BusinessStats, Customer, ReadyRedemption, Review, StampCard, StampToken, VerificationRequest } from "@/lib/types";
 import { autoFeedback } from "@/lib/review-feedback";
 import {
   businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone, safeDecode,
@@ -290,6 +290,50 @@ class FileStore implements Store {
     })();
   }
 
+  async requestRewardClaim(businessId: string, cardId: string): Promise<StampCard | string> {
+    const db = read();
+    const bId = businessKey(businessId);
+    const card = db.cards.find((c) => c.id === cardId || businessKey(c.businessId) === bId && c.id === safeDecode(cardId));
+    if (!card) return "No stamp card found for this customer.";
+    if (businessKey(card.businessId) !== bId) return "This card belongs to a different restaurant.";
+    const business = db.businesses.find((b) => businessKey(b.id) === bId);
+    const max = maxStamps(business);
+    if (card.currentStamps < max) return `Not enough stamps yet (${card.currentStamps}/${max}).`;
+    const t = now();
+    card.claimRequestedAt = card.claimRequestedAt ?? t;
+    card.updatedAt = t;
+    write(db);
+    return { ...card };
+  }
+
+  async listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]> {
+    const db = read();
+    const bId = businessKey(businessId);
+    const business = db.businesses.find((b) => businessKey(b.id) === bId);
+    const max = maxStamps(business);
+    return db.cards
+      .filter((c) => businessKey(c.businessId) === bId && c.currentStamps >= max)
+      .map((c): ReadyRedemption => {
+        const cust = db.customers.find((x) => x.id === c.customerId);
+        return {
+          cardId: c.id,
+          customerId: c.customerId,
+          name: cust?.name || "Loyal Customer",
+          phone: cust?.phoneNumber || undefined,
+          currentStamps: c.currentStamps,
+          totalRedemptions: c.totalRedemptions,
+          claimRequestedAt: c.claimRequestedAt ?? null,
+          updatedAt: c.updatedAt,
+        };
+      })
+      .sort((a, b) => {
+        if (a.claimRequestedAt && !b.claimRequestedAt) return -1;
+        if (!a.claimRequestedAt && b.claimRequestedAt) return 1;
+        if (a.claimRequestedAt && b.claimRequestedAt) return b.claimRequestedAt.localeCompare(a.claimRequestedAt);
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+  }
+
   async redeemReward(businessId: string, cardId: string): Promise<StampCard | string> {
     const db = read();
     const bId = businessKey(businessId);
@@ -302,6 +346,7 @@ class FileStore implements Store {
     if (card.currentStamps < max) return `Not enough stamps yet (${card.currentStamps}/${max}).`;
     card.currentStamps = 0;
     card.totalRedemptions += 1;
+    card.claimRequestedAt = null;
     card.updatedAt = now();
     db.visits.push({ id: uid(), customerId: card.customerId, businessId: bId, timestamp: now(), type: "reward_redeemed" });
     write(db);

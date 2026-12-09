@@ -77,6 +77,19 @@ export interface StampCard {
   /** Server-generated secret that must be presented (via httpOnly cookie) to
    *  read this card — makes card data unguessable even with the card id. */
   ownerToken?: string;
+  /** Set when a customer with a full card requests reward completion from staff. */
+  claimRequestedAt?: string | null;
+}
+
+export interface ReadyRedemption {
+  cardId: string;
+  customerId: string;
+  name: string;
+  phone?: string;
+  currentStamps: number;
+  totalRedemptions: number;
+  claimRequestedAt?: string | null;
+  updatedAt: string;
 }
 
 export type VisitType = "stamp_added" | "reward_redeemed";

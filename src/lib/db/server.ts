@@ -2,7 +2,7 @@
 
 import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import type {
-  Business, BusinessStats, Customer, Review, StampCard, StampToken,
+  Business, BusinessStats, Customer, ReadyRedemption, Review, StampCard, StampToken,
   VerificationRequest, SubmitReviewResult,
 } from "@/lib/types";
 // Client shim for the server-side DB. When Firebase is configured the app
@@ -162,6 +162,22 @@ export async function redeemReward(businessId: string, customerId: string): Prom
   } catch (e) {
     return { card: null as unknown as StampCard, error: (e as Error).message };
   }
+}
+
+export async function requestRewardClaim(cardId: string): Promise<{ ok: boolean; card?: StampCard; error?: string }> {
+  try {
+    const { card } = await post<{ ok: boolean; card: StampCard }>("/api/card/claim-reward", { cardId });
+    return { ok: true, card };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]> {
+  const { redemptions } = await api<{ redemptions: ReadyRedemption[] }>(
+    `/api/owner?kind=ready-redemptions&businessId=${encodeURIComponent(businessId)}`
+  );
+  return redemptions ?? [];
 }
 
 // ---------------- counter tokens ----------------

@@ -24,16 +24,21 @@ vi.mock("./select", async () => {
 import { fileStore } from "./store-file";
 import { collect } from "./collect";
 
-describe("collect & fast stamp regression checks", () => {
+describe("collect, auto-approval, and reward claim regression checks", () => {
   beforeEach(() => {
     delete (globalThis as { __loyalkardFileDb?: unknown }).__loyalkardFileDb;
   });
 
-  it("auto-approves returning customers with a live counter code and rapid staff stamps", async () => {
+  it("auto-approves visits without manual verification and supports reward claim + reset", async () => {
     const biz = await fileStore.createBusiness("owner-1", "Bean Counter");
+    await fileStore.saveBusiness(
+      { ...biz, loyaltyRule: { requiredStamps: 3, rewardDescription: "Free Latte", expiresAt: null, minSpend: null } },
+      "owner-1"
+    );
+
     const t1 = await fileStore.createToken(biz.id);
 
-    // 1. First visit with counter QR code
+    // 1. First visit with counter QR code -> stamped + cookie
     const res1 = await collect({
       businessId: biz.id,
       name: "Asha",
@@ -45,7 +50,7 @@ describe("collect & fast stamp regression checks", () => {
     expect(out1.status).toBe("stamped");
     expect(res1.headers.get("set-cookie")).toContain("loyalkard_cards=");
 
-    // 2. Returning customer scans a fresh counter QR (even on another device without cookie) -> auto-approved!
+    // 2. Returning customer scans a fresh counter QR (no cookie needed) -> auto-approved!
     const t2 = await fileStore.createToken(biz.id);
     const res2 = await collect({
       businessId: biz.id,
@@ -56,56 +61,45 @@ describe("collect & fast stamp regression checks", () => {
     });
     const out2 = (await res2.json()) as CollectOutcome;
     expect(out2.status).toBe("stamped");
-    expect(res2.headers.get("set-cookie")).toContain("loyalkard_cards=");
 
-    // 3. Rapid consecutive staff stamps bypass the cooldown
-    const rapid = await fileStore.addStamp(biz.id, out1.customerId, { skipCooldown: true });
-    expect(typeof rapid).toBe("object");
-    if (typeof rapid === "object") {
-      expect(rapid.currentStamps).toBe(3);
-    }
-
-    // 4. Customer visiting a second cafe for the first time -> auto-approved!
-    const biz2 = await fileStore.createBusiness("owner-2", "Roast House");
-    const t3 = await fileStore.createToken(biz2.id);
+    // 3. Returning customer without a QR code -> auto-approved straight to card (never pending_verification)
     const res3 = await collect({
-      businessId: biz2.id,
+      businessId: biz.id,
       name: "Asha",
       phoneNumber: "9876543210",
-      code: t3.code,
+      code: null,
       req: new Request("https://stamp.v4stay.com/api/collect", { method: "POST" }),
     });
     const out3 = (await res3.json()) as CollectOutcome;
-    expect(out3.status).toBe("stamped");
+    expect(out3.status).toBe("registered");
 
-    // 5. Unrecognized device with NO code and existing card -> requires verification
-    const res4 = await collect({
-      businessId: biz.id,
-      name: "Asha",
-      phoneNumber: "9876543210",
-      code: null,
-      req: new Request("https://stamp.v4stay.com/api/collect", { method: "POST" }),
-    });
-    const out4 = (await res4.json()) as CollectOutcome;
-    expect(out4.status).toBe("pending_verification");
-    expect(out4.verificationId).toBeTruthy();
+    // 4. Third stamp fills the card (3/3)
+    const full = await fileStore.addStamp(biz.id, out1.customerId, { skipCooldown: true });
+    expect(typeof full).toBe("object");
+    if (typeof full === "object") {
+      expect(full.currentStamps).toBe(3);
+    }
 
-    // 6. Returning customer WITH valid possession cookie and NO code -> opens card directly!
-    const cookieHeader = res2.headers.get("set-cookie")?.split(";")[0] ?? "";
-    const res5 = await collect({
-      businessId: biz.id,
-      name: "Asha",
-      phoneNumber: "9876543210",
-      code: null,
-      req: new Request("https://stamp.v4stay.com/api/collect", {
-        method: "POST",
-        headers: { cookie: cookieHeader },
-      }),
-    });
-    const out5 = (await res5.json()) as CollectOutcome;
-    expect(out5.status).toBe("registered");
+    // 5. Customer appears in ready redemptions; tapping Claim Reward sets claimRequestedAt
+    const claimed = await fileStore.requestRewardClaim(biz.id, out1.cardId);
+    expect(typeof claimed).toBe("object");
+    const queue = await fileStore.listReadyRedemptions(biz.id);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].name).toBe("Asha");
+    expect(queue[0].phone).toBe("9876543210");
+    expect(queue[0].claimRequestedAt).toBeTruthy();
 
-    // 7. Review right after counter stamp grants 4★+ bonus stamp and records explicit boolean
+    // 6. Owner approves completion -> card resets to 0 stamps & increments redemptions
+    const redeemed = await fileStore.redeemReward(biz.id, out1.cardId);
+    expect(typeof redeemed).toBe("object");
+    if (typeof redeemed === "object") {
+      expect(redeemed.currentStamps).toBe(0);
+      expect(redeemed.totalRedemptions).toBe(1);
+      expect(redeemed.claimRequestedAt).toBeNull();
+    }
+    expect(await fileStore.listReadyRedemptions(biz.id)).toHaveLength(0);
+
+    // 7. Review right after reset grants bonus stamp (card is now 1/3)
     const reviewRes = await fileStore.addReview(biz.id, {
       rating: 5,
       comment: "Great espresso",

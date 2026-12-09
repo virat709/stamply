@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCardWithBusiness, getBusiness, submitReview, getVerificationRequest, claimAfterVerification } from "@/lib/db";
+import { getCardWithBusiness, getBusiness, submitReview, getVerificationRequest, claimAfterVerification, requestRewardClaim } from "@/lib/db";
 import { celebrate } from "@/lib/confetti";
 import { downloadQrPng } from "@/lib/qr";
 import { safeUrl } from "@/lib/url";
@@ -31,6 +31,9 @@ function CardInner() {
   const [unclaimed, setUnclaimed] = useState(false);
   const [unclaimedBusiness, setUnclaimedBusiness] = useState<Business | null>(null);
   const [businessError, setBusinessError] = useState(false);
+  const [claimingReward, setClaimingReward] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [justRedeemed, setJustRedeemed] = useState(false);
   const verifyId = search.get("verify");
   const notice = search.get("notice");
 
@@ -121,12 +124,18 @@ function CardInner() {
     return () => clearTimeout(t);
   }, [justStamped]);
 
-  // detect stamp growth between polls
+  // detect stamp growth and live reward completion between polls
   const prevStamps = useRef<number | null>(null);
+  const prevRedemptions = useRef<number | null>(null);
   useEffect(() => {
     if (card) {
       if (prevStamps.current !== null && card.currentStamps > prevStamps.current) setJustStamped(true);
+      if (prevRedemptions.current !== null && card.totalRedemptions > prevRedemptions.current && card.currentStamps === 0) {
+        setJustRedeemed(true);
+        celebrate();
+      }
       prevStamps.current = card.currentStamps;
+      prevRedemptions.current = card.totalRedemptions;
     }
   }, [card]);
 
@@ -304,6 +313,19 @@ function CardInner() {
           {notice}
         </div>
       )}
+      {justRedeemed && (
+        <motion.div
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-sm mb-5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 px-4 py-3.5 text-center"
+        >
+          <p className="text-sm font-bold text-emerald-200">🎉 Reward claimed! Enjoy your {business.loyaltyRule.rewardDescription}.</p>
+          <p className="mt-1 text-xs text-emerald-100/80">Your card has started fresh from 0 stamps.</p>
+          <button type="button" onClick={() => setJustRedeemed(false)} className="mt-2 text-[11px] text-emerald-200/80 underline">
+            Dismiss
+          </button>
+        </motion.div>
+      )}
       {/* waiting-for-staff ribbon */}
       <AnimatePresence>
         {pendingVerification && (
@@ -407,38 +429,77 @@ function CardInner() {
               <div className="rounded-[23px] bg-[#0d0c14]/95 p-6 text-center relative overflow-hidden">
                 <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-64 h-40 rounded-full bg-[#d4af37]/25 blur-[70px]" />
                 <div className="text-3xl relative">🎉</div>
-                <h2 className="mt-1 font-bold text-lg relative" style={{ fontFamily: "var(--font-display)" }}>
-                  <span className="text-gold-grad">{business.loyaltyRule.rewardDescription}</span> unlocked
+                <p className="mt-2 text-[10px] tracking-[0.35em] uppercase text-[#d4af37] font-semibold">
+                  You are a loyal customer
+                </p>
+                <h2 className="mt-1 font-bold text-xl relative" style={{ fontFamily: "var(--font-display)" }}>
+                  <span className="text-gold-grad">{business.loyaltyRule.rewardDescription}</span> unlocked!
                 </h2>
-                <p className="text-xs text-neutral-400 mt-1">Show this QR to the cashier to claim it.</p>
-                <div className="mt-4 flex justify-center relative">
-                  <motion.div
-                    className="bg-white rounded-2xl p-3 shadow-[0_0_50px_-8px_rgba(212,175,55,0.6)]"
-                    animate={{ scale: [1, 1.02, 1] }}
-                    transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-                  >
-                    <QRCodeSVG ref={setRewardQrEl} value={JSON.stringify({ redeem: true, cardId: card.id, businessId: business.id })} size={132} />
-                  </motion.div>
-                </div>
-                <div className="mt-3 inline-flex items-center gap-2 chip px-3 py-1 text-[10px] tracking-[0.25em] uppercase">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  redeemable now
-                </div>
-                <div className="mt-2">
+                <p className="text-sm text-neutral-300 mt-2 leading-relaxed">
+                  Reach out to the managing staff to claim your reward. Once the manager approves, your card resets to 0 to start again!
+                </p>
+
+                {card.claimRequestedAt ? (
+                  <div className="mt-5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 px-4 py-3.5 text-center">
+                    <p className="text-sm font-bold text-emerald-200 flex items-center justify-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      Claim sent to managing staff
+                    </p>
+                    <p className="mt-1 text-xs text-emerald-100/80">
+                      Show this screen to our staff — your card will reset to 0 as soon as they approve.
+                    </p>
+                  </div>
+                ) : (
                   <button
+                    type="button"
+                    disabled={claimingReward}
                     onClick={async () => {
-                      if (!rewardQrEl) return;
+                      setClaimingReward(true);
+                      setClaimError(null);
                       try {
-                        await downloadQrPng(rewardQrEl, `loyalkard-reward-qr-${business.name.replace(/\W+/g, "-").toLowerCase()}`);
-                      } catch {
-                        /* silent */
+                        const res = await requestRewardClaim(card.id);
+                        if (!res.ok || !res.card) {
+                          setClaimError(res.error ?? "Could not send claim request.");
+                        } else {
+                          setCard((prev) => (prev ? { ...prev, ...res.card } : prev));
+                        }
+                      } catch (e) {
+                        setClaimError((e as Error).message || "Could not send claim request.");
+                      } finally {
+                        setClaimingReward(false);
                       }
                     }}
-                    className="text-[11px] text-neutral-400 hover:text-[#f0d98c] underline underline-offset-4 transition-colors"
+                    className="btn-gold mt-5 w-full rounded-full py-3.5 px-6 text-sm font-bold cursor-pointer disabled:opacity-60 active:scale-[0.98] transition-transform"
                   >
-                    ⬇ Save QR image
+                    {claimingReward ? "Sending to staff…" : "🎁 Claim reward with staff"}
                   </button>
-                </div>
+                )}
+                {claimError && <p className="mt-2 text-xs text-red-400">{claimError}</p>}
+
+                <details className="mt-4 text-left">
+                  <summary className="text-[11px] text-neutral-400 hover:text-[#f0d98c] cursor-pointer text-center list-none">
+                    Need reward QR code? Tap to view
+                  </summary>
+                  <div className="mt-3 flex flex-col items-center">
+                    <div className="bg-white rounded-2xl p-3">
+                      <QRCodeSVG ref={setRewardQrEl} value={JSON.stringify({ redeem: true, cardId: card.id, businessId: business.id })} size={120} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!rewardQrEl) return;
+                        try {
+                          await downloadQrPng(rewardQrEl, `loyalkard-reward-qr-${business.name.replace(/\W+/g, "-").toLowerCase()}`);
+                        } catch {
+                          /* silent */
+                        }
+                      }}
+                      className="mt-2 text-[11px] text-neutral-400 hover:text-[#f0d98c] underline underline-offset-4"
+                    >
+                      ⬇ Save QR image
+                    </button>
+                  </div>
+                </details>
               </div>
             </motion.div>
           )}

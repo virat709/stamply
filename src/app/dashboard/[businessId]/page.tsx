@@ -12,30 +12,45 @@ import { escapeCsvField } from "@/lib/csv";
 import {
   getBusiness, saveBusiness, addStamp, addStampByContact, redeemReward,
   createStampToken, getStampToken, getBusinessStats, lookupCard,
-  listReviews, listVerificationRequests, approveVerificationRequest,
-  getOwnerBusinesses,
+  listReviews, listReadyRedemptions, getOwnerBusinesses,
 } from "@/lib/db";
 import { loyaltyRuleSchema, profileSchema } from "@/lib/schemas";
 import { whatsappLink } from "@/lib/whatsapp";
 import { currentOwner, signOutOwner } from "@/lib/auth";
-import { CountUp, Skeleton, Toast, IconChart, IconTicket, IconSparkle, BusinessAvatar } from "@/components/ui";
+import { CountUp, Skeleton, Toast, IconChart, IconTicket, IconSparkle, IconWhatsapp, BusinessAvatar } from "@/components/ui";
 import { motion, AnimatePresence } from "framer-motion";
 import { z } from "zod";
-import type { Business, BusinessStats, Review, StampCard, StampToken, Customer, RestaurantType, VerificationRequest } from "@/lib/types";
+import type { Business, BusinessStats, ReadyRedemption, Review, StampCard, StampToken, Customer, RestaurantType } from "@/lib/types";
 import { detectRestaurantType } from "@/lib/types";
 import { StampIcon } from "@/components/StampGrid";
 
 // ─── layout constants ─────────────────────────────────────────────────────────
-type Tab = "home" | "redeem" | "verify" | "overview" | "settings";
+type Tab = "home" | "redeem" | "overview" | "settings";
 
 const inputCls = "w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-base focus:outline-none focus:border-[#d4af37]/60 focus:ring-1 focus:ring-[#d4af37]/40 input-lux touch-manipulation cursor-text";
 const cardCls = "lux-card rounded-2xl p-5";
+
+function WhatsappButton({ phone, label = "Chat on WhatsApp", className = "" }: { phone?: string; label?: string; className?: string }) {
+  const href = phone ? whatsappLink(phone) : null;
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={phone}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-2.5 text-sm font-bold text-emerald-200 hover:bg-emerald-500/25 active:scale-[0.98] transition-all touch-manipulation ${className}`}
+    >
+      <IconWhatsapp size={18} />
+      <span>{label}</span>
+    </a>
+  );
+}
 
 // Bottom-nav items
 const NAV: { t: Tab; label: string; emoji: string }[] = [
   { t: "home", label: "Home", emoji: "🏠" },
   { t: "redeem", label: "Redeem", emoji: "🎁" },
-  { t: "verify", label: "Verify", emoji: "✅" },
   { t: "overview", label: "Overview", emoji: "📊" },
   { t: "settings", label: "Settings", emoji: "⚙️" },
 ];
@@ -50,6 +65,7 @@ export default function Dashboard() {
   const [denied, setDenied] = useState(false);
   const [stats, setStats] = useState<BusinessStats | null>(null);
   const [ownerUid, setOwnerUid] = useState<string | null>(null);
+  const [pendingRedeemCount, setPendingRedeemCount] = useState(0);
 
   useEffect(() => {
     getBusiness(params.businessId)
@@ -89,6 +105,20 @@ export default function Dashboard() {
       getBusinessStats(params.businessId).then(setStats).catch(() => setStats(null));
     }
   }, [tab, params.businessId]);
+
+  useEffect(() => {
+    if (!business) return;
+    let alive = true;
+    const refreshBadge = () => {
+      if (document.visibilityState === "hidden") return;
+      listReadyRedemptions(business.id)
+        .then((items) => { if (alive) setPendingRedeemCount(items.length); })
+        .catch(() => {});
+    };
+    refreshBadge();
+    const t = setInterval(refreshBadge, 4_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [business]);
 
   // ── error states ──
   if (notFound) return (
@@ -147,8 +177,12 @@ export default function Dashboard() {
             transition={{ duration: 0.22, ease: "easeOut" }}
           >
             {tab === "home" && <HomeTab business={business} onSaved={setBusiness} />}
-            {tab === "redeem" && <RedeemPanel businessId={params.businessId} />}
-            {tab === "verify" && <VerifyPanel businessId={params.businessId} />}
+            {tab === "redeem" && (
+              <RedeemPanel
+                business={business}
+                onCountChange={setPendingRedeemCount}
+              />
+            )}
             {tab === "overview" && (
               <Overview
                 stats={stats}
@@ -179,11 +213,18 @@ export default function Dashboard() {
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-3
+            className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-3
                         text-[10px] font-semibold tracking-wide transition-colors
                         active:scale-95 ${tab === t ? "text-[#d4af37]" : "text-neutral-400"}`}
           >
-            <span className="text-xl leading-none">{emoji}</span>
+            <span className="relative text-xl leading-none">
+              {emoji}
+              {t === "redeem" && pendingRedeemCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-black text-[10px] font-extrabold grid place-items-center">
+                  {pendingRedeemCount}
+                </span>
+              )}
+            </span>
             {label}
           </button>
         ))}
@@ -610,7 +651,6 @@ function CustomerCardItem({
   stamping: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const wa = customer.phoneNumber ? whatsappLink(customer.phoneNumber) : null;
   const history = customer.history || [];
   const curStamps = customer.currentStamps ?? 0;
   const totalStamps = customer.totalStamps ?? curStamps;
@@ -618,24 +658,11 @@ function CustomerCardItem({
   const cardFull = curStamps >= requiredStamps;
 
   return (
-    <li className="py-3.5 space-y-2">
-      {/* top row: name, contact, wa, +1 stamp */}
+    <li className="py-4 space-y-2.5">
+      {/* top row: name, contact, +1 stamp */}
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-sm text-white">{customer.name || "Guest"}</span>
-            {wa && (
-              <a
-                href={wa}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={customer.phoneNumber}
-                className="rounded-full bg-white/5 border border-white/10 px-2 py-0.5 text-[11px] text-[#f0d98c] hover:text-[#d4af37] flex items-center gap-1"
-              >
-                <span>💬</span> WhatsApp
-              </a>
-            )}
-          </div>
+          <span className="font-semibold text-base text-white block truncate">{customer.name || "Guest"}</span>
           <p className="text-xs text-neutral-400 mt-0.5">{customer.phoneNumber || customer.email || "No contact"}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -643,7 +670,7 @@ function CustomerCardItem({
             type="button"
             disabled={stamping || cardFull}
             onClick={() => void onQuickStamp(customer.id)}
-            className="btn-gold rounded-full px-3 py-1 text-xs font-bold disabled:opacity-45 active:scale-95 transition-transform"
+            className="btn-gold rounded-full px-3.5 py-1.5 text-xs font-bold disabled:opacity-45 active:scale-95 transition-transform"
           >
             {stamping ? "Adding…" : cardFull ? "Reward ready" : "+1 Stamp"}
           </button>
@@ -652,6 +679,15 @@ function CustomerCardItem({
           </span>
         </div>
       </div>
+
+      {/* big WhatsApp button */}
+      {customer.phoneNumber && (
+        <WhatsappButton
+          phone={customer.phoneNumber}
+          label={`WhatsApp · ${customer.phoneNumber}`}
+          className="w-full"
+        />
+      )}
 
       {/* loyalty metrics row */}
       <div className="flex items-center gap-2 flex-wrap text-xs">
@@ -843,205 +879,237 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-// ─── Redeem tab ───────────────────────────────────────────────────────────────
-function RedeemPanel({ businessId }: { businessId: string }) {
-  const [qrText, setQrText] = useState("");
+// ─── Redeem tab: 1-tap completion approval + collapsed manual fallback ────────
+function RedeemPanel({
+  business,
+  onCountChange,
+}: {
+  business: Business;
+  onCountChange: (count: number) => void;
+}) {
+  const businessId = business.id;
+  const reward = business.loyaltyRule.rewardDescription || "the free reward";
+  const requiredStamps = business.loyaltyRule.requiredStamps ?? 10;
+
+  const [claims, setClaims] = useState<ReadyRedemption[] | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
   const [contact, setContact] = useState("");
-  const [card, setCard] = useState<StampCard | null>(null);
-  const [reward, setReward] = useState("the free reward");
+  const [manualCard, setManualCard] = useState<StampCard | null>(null);
   const [checking, setChecking] = useState(false);
   const [msg, setMsg] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
 
-  async function checkReward(code: string) {
-    setCard(null); setMsg(null); setChecking(true);
+  const loadClaims = useCallback(async () => {
     try {
-      const c = await lookupCard(businessId, code.trim());
-      const b = await getBusiness(businessId);
-      const max = b?.loyaltyRule.requiredStamps ?? 10;
-      setReward(b?.loyaltyRule.rewardDescription || "the free reward");
-      if (c.currentStamps < max) {
-        setMsg({ text: `Only ${c.currentStamps}/${max} stamps — reward not ready yet.`, kind: "error" });
-        return;
-      }
-      setCard(c);
-      setMsg({ text: `✓ Card verified — ${c.currentStamps}/${max} stamps. Hand over reward below.`, kind: "ok" });
+      const items = await listReadyRedemptions(businessId);
+      setClaims(items);
+      onCountChange(items.length);
     } catch (e) {
-      setMsg({ text: (e as Error).message, kind: "error" });
-    } finally { setChecking(false); }
-  }
-
-  async function confirmRedeem() {
-    if (!card) return;
-    setChecking(true);
-    try {
-      const res = await redeemReward(businessId, card.customerId);
-      if (res.error) { setMsg({ text: res.error, kind: "error" }); return; }
-      setMsg({ text: `Done! ${reward} given. Card reset to 0 stamps. 🎉`, kind: "ok" });
-      setCard(null); setQrText(""); setContact("");
-    } catch (e) {
-      setMsg({ text: (e as Error).message || "Could not redeem. Try again.", kind: "error" });
-    } finally { setChecking(false); }
-  }
-
-  return (
-    <section className="pt-2 space-y-4">
-      <div className={cardCls}>
-        <h2 className="font-bold flex items-center gap-2">
-          <span className="text-[#d4af37]"><IconTicket size={16} /></span> Redeem a reward
-        </h2>
-        <p className="text-sm text-neutral-400 mt-1">
-          Customer shows their reward QR. Scan or paste below, then confirm.
-        </p>
-
-        <textarea
-          value={qrText}
-          onChange={(e) => setQrText(e.target.value)}
-          placeholder={"Paste QR text / card link / short code…"}
-          rows={2}
-          className={`${inputCls} mt-4 font-mono text-sm`}
-        />
-        <button type="button" onClick={() => checkReward(qrText)} disabled={checking}
-          className="mt-3 btn-gold w-full rounded-full py-3 font-bold disabled:opacity-50 text-sm">
-          {checking ? "Checking…" : "Check card"}
-        </button>
-
-        <div className="my-4 flex items-center gap-2 text-[10px] tracking-[0.2em] uppercase text-neutral-400">
-          <span className="h-px flex-1 bg-white/10" /> or by phone / email <span className="h-px flex-1 bg-white/10" />
-        </div>
-
-        <div className="flex gap-2">
-          <input value={contact} onChange={(e) => setContact(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); checkReward(contact.trim()); } }}
-            placeholder="Phone or email"
-            className={`${inputCls} flex-1`} />
-          <button type="button" onClick={() => checkReward(contact.trim())} disabled={checking}
-            className="shrink-0 rounded-full border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold disabled:opacity-50">
-            {checking ? "…" : "Find"}
-          </button>
-        </div>
-      </div>
-
-      {/* step 2 confirm */}
-      <AnimatePresence>
-        {card && (
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-            className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-5">
-            <p className="text-[10px] tracking-[0.3em] uppercase text-emerald-300">Hand over reward</p>
-            <p className="mt-2 text-sm text-neutral-200">
-              Give them <strong className="text-[#f0d98c]">{reward}</strong> then confirm.
-            </p>
-            <button onClick={confirmRedeem} disabled={checking}
-              className="mt-4 w-full rounded-full bg-emerald-500 text-black px-5 py-3.5 font-bold
-                         hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-50 text-sm touch-manipulation cursor-pointer select-none">
-              {checking ? "Confirming…" : `✓ Confirm — ${reward} given`}
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {msg && (
-        <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-          className={`text-sm font-medium rounded-xl px-4 py-3
-            ${msg.kind === "ok" ? "bg-emerald-400/10 text-emerald-300" : "bg-red-400/10 text-red-400"}`}>
-          {msg.text}
-        </motion.p>
-      )}
-    </section>
-  );
-}
-
-// ─── Verify tab: approve returning customers ────────────────────────────────
-function VerifyPanel({ businessId }: { businessId: string }) {
-  const [requests, setRequests] = useState<VerificationRequest[] | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setRequests(await listVerificationRequests(businessId));
-    } catch (e) {
-      setRequests([]);
-      setMsg({ text: (e as Error).message || "Could not load pending verifications.", kind: "error" });
+      setClaims([]);
+      setMsg({ text: (e as Error).message || "Could not load reward claims.", kind: "error" });
     }
-  }, [businessId]);
+  }, [businessId, onCountChange]);
 
   useEffect(() => {
-    const first = setTimeout(() => { void load(); }, 0);
+    const first = setTimeout(() => { void loadClaims(); }, 0);
     const t = setInterval(() => {
-      if (document.visibilityState !== "hidden") void load();
+      if (document.visibilityState !== "hidden") void loadClaims();
     }, 2_500);
     return () => {
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [load]);
+  }, [loadClaims]);
 
-  async function accept(id: string) {
-    setBusyId(id);
+  async function approveReward(item: ReadyRedemption) {
+    setApprovingId(item.customerId);
     setMsg(null);
     try {
-      const res = await approveVerificationRequest(businessId, id);
-      if (!res.ok) {
-        setMsg({ text: res.error || "Could not approve this request.", kind: "error" });
-      } else {
-        setMsg({ text: `Approved — stamp added${res.card ? ` (${res.card.currentStamps} total)` : ""}.`, kind: "ok" });
+      const res = await redeemReward(businessId, item.customerId);
+      if (res.error) {
+        setMsg({ text: res.error, kind: "error" });
+        return;
       }
-      await load();
+      setMsg({
+        text: `🎉 Reward completed for ${item.name}! ${reward} given — card reset to 0/${requiredStamps}.`,
+        kind: "ok",
+      });
+      await loadClaims();
     } catch (e) {
-      setMsg({ text: (e as Error).message || "Could not approve this request.", kind: "error" });
+      setMsg({ text: (e as Error).message || "Could not approve reward. Try again.", kind: "error" });
     } finally {
-      setBusyId(null);
+      setApprovingId(null);
+    }
+  }
+
+  async function checkManual(query: string) {
+    if (!query.trim()) return;
+    setManualCard(null);
+    setMsg(null);
+    setChecking(true);
+    try {
+      const c = await lookupCard(businessId, query.trim());
+      if (c.currentStamps < requiredStamps) {
+        setMsg({ text: `Only ${c.currentStamps}/${requiredStamps} stamps — reward not ready yet.`, kind: "error" });
+        return;
+      }
+      setManualCard(c);
+      setMsg({ text: `✓ Card verified — ${c.currentStamps}/${requiredStamps} stamps. Tap below to approve.`, kind: "ok" });
+    } catch (e) {
+      setMsg({ text: (e as Error).message, kind: "error" });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function confirmManual() {
+    if (!manualCard) return;
+    setChecking(true);
+    try {
+      const res = await redeemReward(businessId, manualCard.customerId);
+      if (res.error) {
+        setMsg({ text: res.error, kind: "error" });
+        return;
+      }
+      setMsg({ text: `🎉 Done! ${reward} given. Card reset to 0/${requiredStamps}.`, kind: "ok" });
+      setManualCard(null);
+      setContact("");
+      await loadClaims();
+    } catch (e) {
+      setMsg({ text: (e as Error).message || "Could not redeem. Try again.", kind: "error" });
+    } finally {
+      setChecking(false);
     }
   }
 
   return (
-    <section className="space-y-5 pt-2">
+    <section className="pt-2 space-y-4">
       <div className={cardCls}>
-        <p className="text-[9px] tracking-[0.3em] uppercase text-[#d4af37]">Staff verification</p>
-        <h2 className="mt-1 font-bold">Returning customers</h2>
-        <p className="mt-1 text-sm text-neutral-400">
-          Approve only the person standing in front of you. Approval grants card access and adds their stamp.
+        <p className="text-[10px] tracking-[0.3em] uppercase text-[#d4af37]">Manager approval</p>
+        <h2 className="mt-1 font-bold flex items-center gap-2 text-lg">
+          <span className="text-[#d4af37]"><IconTicket size={18} /></span> Reward claims
+        </h2>
+        <p className="text-sm text-neutral-400 mt-1">
+          Customers who completed <strong className="text-[#f0d98c]">{requiredStamps} stamps</strong> appear here automatically. Approve to hand over <strong className="text-[#f0d98c]">{reward}</strong> and reset their card to 0.
         </p>
       </div>
 
       {msg && (
-        <p className={`text-sm font-medium rounded-xl px-4 py-3
-          ${msg.kind === "ok" ? "bg-emerald-400/10 text-emerald-300" : "bg-red-400/10 text-red-400"}`}>
+        <motion.p
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`text-sm font-medium rounded-xl px-4 py-3 ${
+            msg.kind === "ok" ? "bg-emerald-400/15 text-emerald-200 border border-emerald-400/30" : "bg-red-400/10 text-red-400"
+          }`}
+        >
           {msg.text}
-        </p>
+        </motion.p>
       )}
 
-      {requests === null ? (
-        <div className={cardCls + " text-sm text-neutral-400"}>Loading waiting customers…</div>
-      ) : requests.length === 0 ? (
+      {claims === null ? (
+        <div className={cardCls + " text-sm text-neutral-400"}>Checking for reward claims…</div>
+      ) : claims.length === 0 ? (
         <div className={cardCls + " text-center py-8"}>
-          <div className="text-3xl">🪑</div>
-          <p className="mt-2 font-semibold">No customers waiting</p>
-          <p className="mt-1 text-sm text-neutral-400">New approval requests appear here automatically.</p>
+          <div className="text-3xl">🎁</div>
+          <p className="mt-2 font-semibold">No rewards waiting right now</p>
+          <p className="mt-1 text-sm text-neutral-400">
+            When a customer fills {requiredStamps}/{requiredStamps} stamps or taps &ldquo;Claim reward&rdquo;, they appear here for 1-tap approval.
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {requests.map((r) => (
-            <div key={r.id} className={cardCls + " flex items-center gap-3"}>
-              <div className="min-w-0 flex-1">
-                <p className="font-bold truncate">{r.name || "Walk-in customer"}</p>
-                <p className="text-sm text-neutral-400 truncate">{r.phone}</p>
-                <p className="mt-1 text-[11px] text-neutral-400">
-                  Requested {new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </p>
+          {claims.map((item) => (
+            <div
+              key={item.cardId}
+              className={`lux-card rounded-2xl p-5 space-y-3 ${
+                item.claimRequestedAt ? "border border-[#d4af37]/50 bg-[#d4af37]/[0.06]" : ""
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="font-bold text-base text-white truncate">{item.name}</p>
+                    {item.claimRequestedAt ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#d4af37]/20 border border-[#d4af37]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#f0d98c]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#f0d98c] animate-pulse" />
+                        Waiting to claim
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-emerald-400/15 border border-emerald-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                        Card full
+                      </span>
+                    )}
+                  </div>
+                  {item.phone && <p className="text-sm text-neutral-300 mt-0.5">{item.phone}</p>}
+                  <p className="text-xs text-neutral-400 mt-1">
+                    {item.currentStamps}/{requiredStamps} stamps · {item.totalRedemptions} reward{item.totalRedemptions === 1 ? "" : "s"} claimed before
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => accept(r.id)}
-                disabled={busyId === r.id}
-                className="btn-gold shrink-0 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-60"
-              >
-                {busyId === r.id ? "Approving…" : "Approve"}
-              </button>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={approvingId === item.customerId}
+                  onClick={() => void approveReward(item)}
+                  className="w-full rounded-full bg-emerald-500 text-black px-5 py-3.5 font-bold text-sm hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer touch-manipulation"
+                >
+                  {approvingId === item.customerId
+                    ? "Approving & resetting…"
+                    : `✓ Approve reward & reset to 0/${requiredStamps}`}
+                </button>
+                {item.phone && (
+                  <WhatsappButton
+                    phone={item.phone}
+                    label={`WhatsApp · ${item.phone}`}
+                    className="w-full"
+                  />
+                )}
+              </div>
             </div>
           ))}
         </div>
       )}
+
+      {/* collapsed manual fallback */}
+      <details className={cardCls}>
+        <summary className="cursor-pointer text-xs font-semibold text-neutral-400 hover:text-neutral-200 select-none">
+          Search customer manually by phone or link (optional)
+        </summary>
+        <div className="mt-4 space-y-3">
+          <div className="flex gap-2">
+            <input
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void checkManual(contact); } }}
+              placeholder="Phone number, email, or card link"
+              className={`${inputCls} flex-1`}
+            />
+            <button
+              type="button"
+              onClick={() => void checkManual(contact)}
+              disabled={checking}
+              className="shrink-0 rounded-full border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold disabled:opacity-50"
+            >
+              {checking ? "…" : "Find"}
+            </button>
+          </div>
+          {manualCard && (
+            <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4">
+              <p className="text-sm text-neutral-200">
+                Give them <strong className="text-[#f0d98c]">{reward}</strong> then approve.
+              </p>
+              <button
+                type="button"
+                onClick={() => void confirmManual()}
+                disabled={checking}
+                className="mt-3 w-full rounded-full bg-emerald-500 text-black px-5 py-3 font-bold text-sm hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                {checking ? "Confirming…" : `✓ Approve — ${reward} given`}
+              </button>
+            </div>
+          )}
+        </div>
+      </details>
     </section>
   );
 }
@@ -1455,6 +1523,15 @@ function ReviewsPanel({ businessId }: { businessId: string }) {
               </div>
               {r.comment && <p className="mt-2 text-neutral-200">&ldquo;{r.comment}&rdquo;</p>}
               <p className="mt-1.5 text-xs text-[#f0d98c]">↩︎ {r.autoReply}</p>
+              {r.customerContact && !r.customerContact.includes("@") && (
+                <div className="mt-2.5">
+                  <WhatsappButton
+                    phone={r.customerContact}
+                    label={`WhatsApp · ${r.customerContact}`}
+                    className="w-full"
+                  />
+                </div>
+              )}
             </li>
           ))}
         </ul>

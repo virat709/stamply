@@ -1,4 +1,4 @@
-import type { Business, Customer, StampCard, VisitLog, StampToken, BusinessStats, Review, Reservation, ReservationStatus, VerificationRequest, SubmitReviewResult } from "@/lib/types";
+import type { Business, Customer, StampCard, VisitLog, StampToken, BusinessStats, ReadyRedemption, Review, Reservation, ReservationStatus, VerificationRequest, SubmitReviewResult } from "@/lib/types";
 import { autoFeedback } from "@/lib/review-feedback";
 
 // LocalStorage-backed data store so the app runs end-to-end without Firebase.
@@ -288,10 +288,54 @@ export async function redeemReward(businessId: string, customerId: string): Prom
   const now = new Date().toISOString();
   card.currentStamps = 0;
   card.totalRedemptions += 1;
+  card.claimRequestedAt = null;
   card.updatedAt = now;
   db.visits.push({ id: uid(), customerId, businessId, timestamp: now, type: "reward_redeemed" });
   write(db);
   return { card: { ...card } };
+}
+
+export async function requestRewardClaim(cardId: string): Promise<{ ok: boolean; card?: StampCard; error?: string }> {
+  const db = read();
+  const card = db.cards.find((c) => c.id === cardId);
+  if (!card) return { ok: false, error: "Stamp card not found." };
+  const business = db.businesses.find((b) => b.id === card.businessId);
+  const max = business?.loyaltyRule.requiredStamps ?? 10;
+  if (card.currentStamps < max) {
+    return { ok: false, error: `Not enough stamps yet (${card.currentStamps}/${max}).` };
+  }
+  const t = new Date().toISOString();
+  card.claimRequestedAt = card.claimRequestedAt ?? t;
+  card.updatedAt = t;
+  write(db);
+  return { ok: true, card: { ...card } };
+}
+
+export async function listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]> {
+  const db = read();
+  const business = db.businesses.find((b) => b.id === businessId);
+  const max = business?.loyaltyRule.requiredStamps ?? 10;
+  return db.cards
+    .filter((c) => c.businessId === businessId && c.currentStamps >= max)
+    .map((c): ReadyRedemption => {
+      const cust = db.customers.find((x) => x.id === c.customerId);
+      return {
+        cardId: c.id,
+        customerId: c.customerId,
+        name: cust?.name || "Loyal Customer",
+        phone: cust?.phoneNumber || undefined,
+        currentStamps: c.currentStamps,
+        totalRedemptions: c.totalRedemptions,
+        claimRequestedAt: c.claimRequestedAt ?? null,
+        updatedAt: c.updatedAt,
+      };
+    })
+    .sort((a, b) => {
+      if (a.claimRequestedAt && !b.claimRequestedAt) return -1;
+      if (!a.claimRequestedAt && b.claimRequestedAt) return 1;
+      if (a.claimRequestedAt && b.claimRequestedAt) return b.claimRequestedAt.localeCompare(a.claimRequestedAt);
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
 }
 
 export async function addStampByContact(
@@ -329,28 +373,15 @@ export async function submitCollect(input: {
   const existing = findLocalCustomerByPhone(phone);
 
   if (existing) {
-    const existingCard = await getCardFor(business.id, existing.id);
+    const card = await getOrCreateCard(business.id, existing.id);
     if (input.code) {
-      const card = existingCard ?? (await getOrCreateCard(business.id, existing.id));
       const stamped = await redeemStampToken(business.id, input.code, existing.id);
       if (stamped.ok) {
         return { status: "stamped", cardId: card.id, customerId: existing.id };
       }
-      if (!existingCard) {
-        return { status: "registered", cardId: card.id, customerId: existing.id, error: stamped.error };
-      }
-    } else if (!existingCard) {
-      const card = await getOrCreateCard(business.id, existing.id);
-      return { status: "registered", cardId: card.id, customerId: existing.id };
+      return { status: "registered", cardId: card.id, customerId: existing.id, error: stamped.error };
     }
-    const card = existingCard ?? (await getOrCreateCard(business.id, existing.id));
-    const verification = await createVerificationRequest(business.id, existing.id, input.name ?? "", phone);
-    return {
-      status: "pending_verification",
-      cardId: card.id,
-      customerId: existing.id,
-      verificationId: verification.id,
-    };
+    return { status: "registered", cardId: card.id, customerId: existing.id };
   }
 
   const customer = await createCustomer({ name: input.name, phoneNumber: phone });

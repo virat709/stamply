@@ -108,6 +108,8 @@ export async function GET(req: Request) {
     switch (kind) {
       case "verifications":
         return NextResponse.json({ requests: await store.listPendingVerifications(bId) });
+      case "ready-redemptions":
+        return NextResponse.json({ redemptions: await store.listReadyRedemptions(bId) });
       case "stats":
         return NextResponse.json({ stats: await store.getStats(bId) });
       case "reviews":

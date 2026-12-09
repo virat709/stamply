@@ -2,7 +2,7 @@ import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { Business, BusinessStats, Customer, Review, StampCard, StampToken, VerificationRequest } from "@/lib/types";
+import type { Business, BusinessStats, Customer, ReadyRedemption, Review, StampCard, StampToken, VerificationRequest } from "@/lib/types";
 import { autoFeedback } from "@/lib/review-feedback";
 import { adminCredentials, firebasePrivateKey } from "./config";
 import {
@@ -378,6 +378,76 @@ class FirestoreStore implements Store {
     }
   }
 
+  async requestRewardClaim(businessId: string, cardId: string): Promise<StampCard | string> {
+    const d = dataDb();
+    const bId = businessKey(businessId);
+    const card = await this.getCard(cardId);
+    if (!card) return "No stamp card found for this customer.";
+    if (card.businessId !== bId) return "This card belongs to a different restaurant.";
+    const business = await this.getBusiness(bId);
+    const max = maxStamps(business);
+    const now = new Date().toISOString();
+    const ref = d.collection("stampCards").doc(card.id);
+    try {
+      return await d.runTransaction(async (tx: Transaction) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return "No stamp card found for this customer.";
+        const fresh = snap.data() as StampCard;
+        if (fresh.currentStamps < max) return `Not enough stamps yet (${fresh.currentStamps}/${max}).`;
+        const claimAt = fresh.claimRequestedAt ?? now;
+        tx.update(ref, { claimRequestedAt: claimAt, updatedAt: now });
+        return { ...fresh, id: ref.id, claimRequestedAt: claimAt, updatedAt: now };
+      });
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  async listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]> {
+    const d = dataDb();
+    const bId = businessKey(businessId);
+    const [business, cardsSnap] = await Promise.all([
+      this.getBusiness(bId),
+      d.collection("stampCards").where("businessId", "==", bId).limit(5000).get(),
+    ]);
+    const max = maxStamps(business);
+    const fullCards = cardsSnap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() } as StampCard))
+      .filter((c) => c.currentStamps >= max);
+    if (fullCards.length === 0) return [];
+
+    const customerIds = [...new Set(fullCards.map((c) => c.customerId))];
+    const customerMap = new Map<string, Customer>();
+    for (let i = 0; i < customerIds.length; i += 500) {
+      const refs = customerIds.slice(i, i + 500).map((cid) => d.collection("customers").doc(cid));
+      const snaps = await d.getAll(...refs);
+      for (const s of snaps) {
+        if (s.exists) customerMap.set(s.id, { id: s.id, ...s.data() } as Customer);
+      }
+    }
+
+    return fullCards
+      .map((c): ReadyRedemption => {
+        const cust = customerMap.get(c.customerId);
+        return {
+          cardId: c.id,
+          customerId: c.customerId,
+          name: cust?.name || "Loyal Customer",
+          phone: cust?.phoneNumber || undefined,
+          currentStamps: c.currentStamps,
+          totalRedemptions: c.totalRedemptions,
+          claimRequestedAt: c.claimRequestedAt ?? null,
+          updatedAt: c.updatedAt,
+        };
+      })
+      .sort((a, b) => {
+        if (a.claimRequestedAt && !b.claimRequestedAt) return -1;
+        if (!a.claimRequestedAt && b.claimRequestedAt) return 1;
+        if (a.claimRequestedAt && b.claimRequestedAt) return b.claimRequestedAt.localeCompare(a.claimRequestedAt);
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+  }
+
   async redeemReward(businessId: string, cardId: string): Promise<StampCard | string> {
     const d = dataDb();
     const bId = businessKey(businessId);
@@ -396,8 +466,8 @@ class FirestoreStore implements Store {
         if (!snap.exists) return "No stamp card found for this customer.";
         const fresh = snap.data() as StampCard;
         if (fresh.currentStamps < max) return `Not enough stamps yet (${fresh.currentStamps}/${max}).`;
-        tx.update(ref, { currentStamps: 0, totalRedemptions: fresh.totalRedemptions + 1, updatedAt: now });
-        return { ...fresh, id: ref.id, currentStamps: 0, totalRedemptions: fresh.totalRedemptions + 1, updatedAt: now };
+        tx.update(ref, { currentStamps: 0, totalRedemptions: fresh.totalRedemptions + 1, updatedAt: now, claimRequestedAt: null });
+        return { ...fresh, id: ref.id, currentStamps: 0, totalRedemptions: fresh.totalRedemptions + 1, updatedAt: now, claimRequestedAt: null };
       });
       if (typeof result !== "string") {
         // Audit log after the commit so a transaction retry can't duplicate it.
