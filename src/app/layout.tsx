@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+﻿import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Geist, Geist_Mono, Fraunces } from "next/font/google";
@@ -45,10 +45,23 @@ export const metadata: Metadata = {
     "digital stamp card",
     "digital loyalty card",
     "stamp card software",
-    "café loyalty program",
+    "cafe loyalty program",
     "restaurant loyalty app",
     "digital punch card",
     "customer retention software",
+    "loyal cards",
+    "loyalty card app",
+    "loyalkard",
+    "stamp card for cafe",
+    "digital punch card India",
+    "loyalty program for small business",
+    "loyalty program for small business India",
+    "QR loyalty card",
+    "stamp card software India",
+    "cafe loyalty program India",
+    "digital stamp card India",
+    "loyalty app for restaurants India",
+    "no-app loyalty card",
   ],
   referrer: "origin-when-cross-origin",
   formatDetection: { telephone: false, address: false, email: false },

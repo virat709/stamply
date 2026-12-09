@@ -1,11 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCard, getBusiness, submitReview, getVerificationRequest, claimAfterVerification } from "@/lib/db";
+import { getCardWithBusiness, getBusiness, submitReview, getVerificationRequest, claimAfterVerification } from "@/lib/db";
 import { celebrate } from "@/lib/confetti";
 import { downloadQrPng } from "@/lib/qr";
 import { safeUrl } from "@/lib/url";
@@ -24,13 +24,38 @@ function CardInner() {
   const [notFound, setNotFound] = useState(false);
   const [justStamped, setJustStamped] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [initialRating, setInitialRating] = useState(0);
   const [reviewResult, setReviewResult] = useState<SubmitReviewResult | null>(null);
   const [pendingVerification, setPendingVerification] = useState<VerificationRequest | null>(null);
   const [rewardQrEl, setRewardQrEl] = useState<SVGSVGElement | null>(null);
   const [unclaimed, setUnclaimed] = useState(false);
+  const [unclaimedBusiness, setUnclaimedBusiness] = useState<Business | null>(null);
   const [businessError, setBusinessError] = useState(false);
   const verifyId = search.get("verify");
   const notice = search.get("notice");
+
+  const loadCard = useCallback(async () => {
+    try {
+      const data = await getCardWithBusiness(params.cardId);
+      if (!data) {
+        setNotFound(true);
+        return;
+      }
+      setCard(data.card);
+      setBusiness(data.business);
+      setBusinessError(false);
+      setUnclaimed(false);
+      setNotFound(false);
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 404) {
+        setNotFound(true);
+      } else if (status === 401) {
+        setCard(null);
+        setUnclaimed(true);
+      }
+    }
+  }, [params.cardId]);
 
   useEffect(() => {
     let alive = true;
@@ -38,16 +63,26 @@ function CardInner() {
     async function load() {
       if (document.visibilityState === "hidden") return;
       try {
-        const c = await getCard(params.cardId);
+        const data = await getCardWithBusiness(params.cardId);
         if (!alive) return;
-        setCard(c);
+        if (!data) {
+          if (notFoundRetries < 4) {
+            notFoundRetries++;
+            return;
+          }
+          setNotFound(true);
+          return;
+        }
+        setCard(data.card);
+        setBusiness(data.business);
+        setBusinessError(false);
         setUnclaimed(false);
         setNotFound(false);
       } catch (e) {
         if (!alive) return;
         const status = (e as Error & { status?: number }).status;
         if (status === 404) {
-          // Grace period: retry 4 times (12s) before declaring 404 in case database write is settling
+          // Grace period: retry 4 times (8s) before declaring 404 in case database write is settling
           if (notFoundRetries < 4) {
             notFoundRetries++;
             return;
@@ -60,7 +95,7 @@ function CardInner() {
       }
     }
     load();
-    const t = setInterval(load, 3_000);
+    const t = setInterval(load, 2_000);
     // Refresh immediately when the customer returns to the tab.
     const onVisible = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", onVisible);
@@ -71,19 +106,14 @@ function CardInner() {
     };
   }, [params.cardId]);
 
-  const businessIdRef = useRef<string | null>(null);
+  // If the card is unclaimed on this device, still fetch the café's public info
+  // so the customer sees the café name & details rather than a generic screen.
   useEffect(() => {
-    if (!card || card.businessId === businessIdRef.current) return;
-    businessIdRef.current = card.businessId;
-    getBusiness(card.businessId)
-      .then((b) => {
-        setBusiness(b);
-        // A null result is a real failure (deleted business / API down), not a
-        // permanent loading state.
-        setBusinessError(!b);
-      })
-      .catch(() => setBusinessError(true));
-  }, [card]);
+    if (!unclaimed || unclaimedBusiness || !params.cardId?.includes("__")) return;
+    const bId = params.cardId.split("__")[0];
+    if (!bId) return;
+    getBusiness(bId).then((b) => { if (b) setUnclaimedBusiness(b); }).catch(() => {});
+  }, [unclaimed, unclaimedBusiness, params.cardId]);
 
   useEffect(() => {
     if (!justStamped) return;
@@ -118,7 +148,10 @@ function CardInner() {
           // its card back (new rules: access only via cookie or owner).
           try {
             const claimed = await claimAfterVerification(verifyId!);
-            if (claimed.cardId) setUnclaimed(false);
+            if (claimed.cardId) {
+              setUnclaimed(false);
+              await loadCard();
+            }
           } catch {
             /* handled by cards-cookie/claim route */
           }
@@ -130,12 +163,12 @@ function CardInner() {
       }
     }
     poll();
-    const t = setInterval(poll, 3_000);
+    const t = setInterval(poll, 1_500);
     return () => {
       cancelled = true;
       clearInterval(t);
     };
-  }, [verifyId, params.cardId, router]);
+  }, [verifyId, params.cardId, router, loadCard]);
 
   // celebrate once when the reward unlocks live (hook kept BEFORE any early
   // returns so hook order stays stable across renders)
@@ -186,7 +219,19 @@ function CardInner() {
     }
     if (unclaimed) {
       return (
-        <main className="p-8 text-center">
+        <main className="p-8 text-center flex flex-col items-center">
+          {unclaimedBusiness && (
+            <div className="mb-5 flex flex-col items-center gap-2">
+              <BusinessAvatar name={unclaimedBusiness.name} logoUrl={unclaimedBusiness.logoUrl} size={52} />
+              <p className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">Members Club</p>
+              <h1 className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
+                {unclaimedBusiness.name}
+              </h1>
+              {unclaimedBusiness.profile?.address && (
+                <p className="text-xs text-neutral-400">📍 {unclaimedBusiness.profile.address}</p>
+              )}
+            </div>
+          )}
           {pendingVerification ? (
             <>
               <p className="text-2xl">⏳</p>
@@ -198,7 +243,7 @@ function CardInner() {
               <p className="text-2xl">🔒</p>
               <p className="mt-2 text-sm text-neutral-400 max-w-xs mx-auto">
                 This card is private. It opens automatically on the device where you joined — or scan the counter
-                code and enter your phone number to verify with staff.
+                code and enter your phone number to open it.
               </p>
               <p className="mt-1 text-xs text-neutral-400">Stamps visible here would let anyone claim your reward — that&apos;s why it&apos;s locked.</p>
               {params.cardId?.includes("__") && (
@@ -400,16 +445,58 @@ function CardInner() {
         </AnimatePresence>
       </motion.div>
 
-      {/* services */}
+      {/* quick review prompt */}
+      {!reviewResult && (
+        <motion.div
+          initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}
+          className="w-full max-w-sm mt-4 lux-card rounded-3xl p-5 text-center"
+        >
+          <p className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">Rate {business.name}</p>
+          <p className="mt-1.5 text-sm font-semibold text-neutral-100">How was your visit today?</p>
+          <div className="mt-3 flex justify-center gap-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => { setInitialRating(n); setReviewOpen(true); }}
+                aria-label={`Rate ${n} star${n > 1 ? "s" : ""}`}
+                className="w-10 h-10 rounded-full border border-white/10 bg-white/[0.04] text-2xl text-neutral-400 hover:text-[#d4af37] hover:border-[#d4af37]/50 active:scale-90 transition-all cursor-pointer"
+              >
+                ★
+              </button>
+            ))}
+          </div>
+          <p className="mt-2.5 text-[11px] text-neutral-400">
+            Tap a star for a quick review{card.currentStamps < max ? " — 4★+ earns a bonus stamp" : ""}
+          </p>
+        </motion.div>
+      )}
+
+      {/* café details & links */}
       <motion.div
         initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
         className="w-full max-w-sm mt-4 lux-card rounded-3xl p-5"
       >
-        <p className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">Good to know</p>
-        {profile.openingHours && <p className="mt-2.5 text-sm text-neutral-300">🕒 {profile.openingHours}</p>}
-        <p className="mt-2 text-xs text-neutral-400">Stamps are collected at the counter — please ask our staff to add yours.</p>
+        <p className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">About {business.name}</p>
+        <p className="mt-2 text-sm text-neutral-200 font-medium">
+          Reward: <span className="text-[#f0d98c]">{business.loyaltyRule.rewardDescription}</span> ({max} stamps)
+        </p>
+        {business.loyaltyRule.minSpend ? (
+          <p className="mt-1 text-xs text-neutral-400">Minimum spend per stamp: {business.loyaltyRule.minSpend}</p>
+        ) : null}
+        {business.loyaltyRule.expiresAt ? (
+          <p className="mt-1 text-xs text-neutral-400">Offer valid until {business.loyaltyRule.expiresAt}</p>
+        ) : null}
+        {profile.openingHours && <p className="mt-2 text-sm text-neutral-300">🕒 {profile.openingHours}</p>}
+        {profile.address && <p className="mt-1.5 text-sm text-neutral-300">📍 {profile.address}</p>}
+        {profile.phone && <p className="mt-1.5 text-sm text-neutral-300">📞 {profile.phone}</p>}
+        <p className="mt-2 text-xs text-neutral-400">Stamps are collected at the counter — scan the counter QR or ask our staff.</p>
         <div className="mt-4 grid grid-cols-2 gap-2.5">
-          <button type="button" onClick={() => setReviewOpen(true)} className={`btn-gold rounded-xl px-4 py-3 font-bold ${services.length === 0 ? "col-span-2" : ""}`}>
+          <button
+            type="button"
+            onClick={() => { setInitialRating(0); setReviewOpen(true); }}
+            className={`btn-gold rounded-xl px-4 py-3 font-bold cursor-pointer ${services.length === 0 && !safeUrl(profile.googleReviewUrl) ? "col-span-2" : ""}`}
+          >
             ⭐ Leave a review
           </button>
           {services.map((s) => (
@@ -424,8 +511,18 @@ function CardInner() {
               {s.emoji} {s.label}
             </motion.a>
           ))}
+          {safeUrl(profile.googleReviewUrl) && (
+            <motion.a
+              href={safeUrl(profile.googleReviewUrl)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              whileHover={{ y: -3 }}
+              className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 font-semibold text-center hover:border-[#d4af37]/30 transition-colors"
+            >
+              🗺️ Google Maps
+            </motion.a>
+          )}
         </div>
-        {profile.address && <p className="mt-3 text-xs text-neutral-400">{profile.address}</p>}
       </motion.div>
 
       {/* automated feedback after a review */}
@@ -466,6 +563,7 @@ function CardInner() {
         <ReviewModal
           business={business}
           card={card}
+          initialRating={initialRating}
           onClose={() => setReviewOpen(false)}
           onSubmitted={handleReviewSubmitted}
         />
@@ -480,18 +578,30 @@ function CardInner() {
   );
 }
 
+const RATING_LABELS: Record<number, string> = {
+  1: "Needs work",
+  2: "Fair",
+  3: "Good",
+  4: "Very good!",
+  5: "Loved it!",
+};
+
+const QUICK_TAGS = ["Great quality", "Friendly staff", "Fast service", "Cozy atmosphere"];
+
 function ReviewModal({
   business,
   card,
+  initialRating = 0,
   onClose,
   onSubmitted,
 }: {
   business: Business;
   card: StampCard;
+  initialRating?: number;
   onClose: () => void;
   onSubmitted: (result: SubmitReviewResult) => void;
 }) {
-  const [rating, setRating] = useState(0);
+  const [rating, setRating] = useState(initialRating);
   const [hover, setHover] = useState(0);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -531,6 +641,17 @@ function ReviewModal({
     }
   }
 
+  function addTag(tag: string) {
+    setComment((prev) => {
+      const trimmed = prev.trim();
+      if (trimmed.toLowerCase().includes(tag.toLowerCase())) return prev;
+      const next = trimmed ? `${trimmed}, ${tag}` : tag;
+      return next.slice(0, 500);
+    });
+  }
+
+  const activeRating = hover || rating;
+
   return (
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -553,9 +674,9 @@ function ReviewModal({
         <h2 id="review-title" className="mt-1 text-xl font-bold relative" style={{ fontFamily: "var(--font-display)" }}>
           How was {business.name}?
         </h2>
-        <div className="mt-5 flex justify-center gap-2" onMouseLeave={() => setHover(0)}>
+        <div className="mt-4 flex justify-center gap-2.5" onMouseLeave={() => setHover(0)}>
           {[1, 2, 3, 4, 5].map((n) => {
-            const lit = n <= (hover || rating);
+            const lit = n <= activeRating;
             return (
               <motion.button
                 key={n}
@@ -563,12 +684,10 @@ function ReviewModal({
                 disabled={busy}
                 aria-pressed={rating === n}
                 onMouseEnter={() => setHover(n)}
-                onClick={() => setRating(n)}
-                whileHover={{ scale: 1.25, rotate: 8 }}
-                whileTap={{ scale: 0.85 }}
-                animate={lit ? { y: [-1, -6, -1] } : { y: 0 }}
-                transition={lit ? { duration: 1.6, repeat: Infinity, delay: (5 - n) * 0.12 } : {}}
-                className={`text-4xl transition-colors ${lit ? "text-[#d4af37] drop-shadow-[0_0_10px_rgba(212,175,55,0.5)]" : "text-neutral-500"}`}
+                onClick={() => { setRating(n); setHover(0); setError(null); }}
+                whileHover={{ scale: 1.15 }}
+                whileTap={{ scale: 0.9 }}
+                className={`text-4xl p-1 transition-colors cursor-pointer touch-manipulation ${lit ? "text-[#d4af37] drop-shadow-[0_0_10px_rgba(212,175,55,0.5)]" : "text-neutral-500"}`}
                 aria-label={`${n} star${n > 1 ? "s" : ""}`}
               >
                 ★
@@ -576,26 +695,47 @@ function ReviewModal({
             );
           })}
         </div>
-        <div className="mt-4 relative">
+        <p className="mt-1.5 text-center text-xs font-medium text-[#f0d98c] min-h-[1rem]">
+          {activeRating > 0 ? RATING_LABELS[activeRating] : "Tap a star"}
+        </p>
+
+        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          {QUICK_TAGS.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              disabled={busy}
+              onClick={() => addTag(tag)}
+              className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-neutral-300 hover:border-[#d4af37]/50 hover:text-[#f0d98c] active:scale-95 transition-all cursor-pointer"
+            >
+              + {tag}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 relative">
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Tell us more (optional)"
-            rows={3}
+            rows={2}
             maxLength={500}
             className="input-lux w-full rounded-xl px-4 py-3 text-base touch-manipulation cursor-text"
           />
         </div>
         {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
         <p className="mt-3 text-[11px] text-neutral-400 flex items-center gap-1.5">
-          <span className="text-neutral-400">⭐</span> 4★ or more rewards you with a bonus stamp and sends you to Google Maps.
+          <span className="text-neutral-400">⭐</span>
+          {safeUrl(business.profile?.googleReviewUrl)
+            ? "4★ or more earns a bonus stamp and gives you a direct Google Maps link."
+            : "4★ or more earns a bonus stamp on your card."}
         </p>
         <div className="mt-4 flex gap-2.5">
-          <button onClick={onClose} disabled={busy} className="flex-1 btn-ghost rounded-full py-3 text-sm font-semibold">
+          <button type="button" onClick={onClose} disabled={busy} className="flex-1 btn-ghost rounded-full py-3 text-sm font-semibold cursor-pointer">
             Cancel
           </button>
-          <button onClick={submit} disabled={busy} className="flex-1 btn-gold rounded-full py-3 text-sm font-bold disabled:opacity-50">
-            {busy ? "Sending…" : "Send review"}
+          <button type="button" onClick={submit} disabled={busy} className="flex-1 btn-gold rounded-full py-3 text-sm font-bold disabled:opacity-50 cursor-pointer">
+            {busy ? "Sending…" : rating > 0 ? `Send ${rating}★ review` : "Send review"}
           </button>
         </div>
       </motion.div>

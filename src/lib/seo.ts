@@ -7,19 +7,32 @@ import {
   SITE_URL,
 } from "./site";
 
+const BASE_KEYWORDS = [
+  "loyalkard",
+  "loyal cards",
+  "digital stamp card",
+  "digital loyalty card",
+  "loyalty card app",
+  "stamp card software",
+  "QR loyalty card",
+];
+
 /** Shared metadata for the static marketing and legal pages. */
 export function pageMetadata({
   path,
   title,
   description,
+  keywords = [],
 }: {
   path: string;
   title: string;
   description: string;
+  keywords?: string[];
 }): Metadata {
   return {
     title,
     description,
+    keywords: [...BASE_KEYWORDS, ...keywords],
     alternates: { canonical: path },
     openGraph: {
       type: "website",

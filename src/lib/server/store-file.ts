@@ -6,7 +6,7 @@ import type { Business, BusinessStats, Customer, Review, StampCard, StampToken, 
 import { autoFeedback } from "@/lib/review-feedback";
 import {
   businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone, safeDecode,
-  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type Store,
+  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
 } from "./store";
 
 // Single-file store used when no Firebase service account is configured
@@ -150,7 +150,13 @@ class FileStore implements Store {
     // Only update safe mutable fields — never allow mass-assignment of ownerId,
     // id, or createdAt (would let a caller steal or destroy the business).
     existing.name = b.name ?? existing.name;
-    existing.loyaltyRule = b.loyaltyRule ?? existing.loyaltyRule;
+    const rule = b.loyaltyRule ?? existing.loyaltyRule;
+    existing.loyaltyRule = {
+      requiredStamps: rule.requiredStamps,
+      rewardDescription: rule.rewardDescription,
+      expiresAt: rule.expiresAt ?? null,
+      minSpend: rule.minSpend ?? null,
+    };
     existing.profile = b.profile ?? existing.profile;
     if (b.logoUrl !== undefined) existing.logoUrl = b.logoUrl;
     write(db);
@@ -198,6 +204,17 @@ class FileStore implements Store {
     return { customer: c, created: true };
   }
 
+  async updateCustomerName(customerId: string, name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const db = read();
+    const c = db.customers.find((x) => x.id === customerId);
+    if (c) {
+      c.name = trimmed;
+      write(db);
+    }
+  }
+
   async getCard(cardId: string): Promise<StampCard | null> {
     const cards = read().cards;
     const direct = cards.find((c) => c.id === cardId);
@@ -224,7 +241,7 @@ class FileStore implements Store {
     return card;
   }
 
-  async stampWithToken(businessId: string, code: string, customerId: string): Promise<StampCard | string> {
+  async stampWithToken(businessId: string, code: string, customerId: string, maxOverride?: number): Promise<StampCard | string> {
     const db = read();
     const bId = businessKey(businessId);
     const t = db.tokens[tokenDocId(bId, code)];
@@ -232,14 +249,15 @@ class FileStore implements Store {
     if (t.used || t.invalidated) return "This code has already been used.";
     if (+new Date(t.expiresAt) < Date.now()) return "This code has expired.";
     const business = db.businesses.find((b) => businessKey(b.id) === bId);
-    const max = maxStamps(business);
+    const max = maxOverride ?? maxStamps(business);
     let card = db.cards.find((c) => c.id === cardIdFor(bId, customerId));
     if (!card) {
       card = { id: cardIdFor(bId, customerId), businessId: bId, customerId, currentStamps: 0, totalRedemptions: 0, updatedAt: now(), ownerToken: newOwnerToken() };
       db.cards.push(card);
     }
     try {
-      stampGuard(card, max);
+      // Single-use token is checked above, so duplicate submits can't double-stamp.
+      stampGuard(card, max, { skipCooldown: true });
     } catch (e) {
       return (e as Error).message;
     }
@@ -253,16 +271,16 @@ class FileStore implements Store {
     return updated;
   }
 
-  addStamp(businessId: string, customerId: string): Promise<StampCard | string> {
+  addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string> {
     return (async () => {
       const db = read();
       const bId = businessKey(businessId);
       const business = db.businesses.find((b) => businessKey(b.id) === bId);
-      const max = maxStamps(business);
+      const max = opts?.maxStamps ?? maxStamps(business);
       const card = db.cards.find((c) => c.id === cardIdFor(bId, customerId));
       if (!card) return "This customer hasn't joined your stamp card yet — ask them to scan your counter QR first.";
       try {
-        stampGuard(card, max);
+        stampGuard(card, max, { skipCooldown: opts?.skipCooldown });
       } catch (e) {
         return (e as Error).message;
       }
@@ -411,7 +429,10 @@ class FileStore implements Store {
     // Bonus first so the review records whether it actually landed.
     let bonus: StampCard | string | null = null;
     if (rating >= 4 && input.grantBonus !== false) {
-      bonus = await this.addStamp(bId, input.customerId);
+      bonus = await this.addStamp(bId, input.customerId, {
+        skipCooldown: true,
+        maxStamps: business?.loyaltyRule.requiredStamps,
+      });
     }
     const review: Review = {
       id: uid(),
@@ -422,7 +443,7 @@ class FileStore implements Store {
       rating,
       comment: input.comment || undefined,
       autoReply: autoFeedback(business?.name ?? "us", rating),
-      bonusGranted: typeof bonus === "object" ? true : undefined,
+      bonusGranted: bonus !== null && typeof bonus === "object",
       createdAt: now(),
     };
     db.reviews.push(review);

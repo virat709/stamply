@@ -66,9 +66,9 @@ export async function POST(req: Request) {
     return NextResponse.json({
       feedback: review.autoReply,
       review: { id: review.id, rating: review.rating, comment: review.comment, createdAt: review.createdAt },
-      // Only claim a bonus when the stamp actually landed. A cooldown/full card
-      // does not consume the 7-day window any more.
-      bonusStamp: typeof bonus === "object" ? { card: bonus } : undefined,
+      // Only claim a bonus when the stamp actually landed. Note typeof null ===
+      // "object" in JS, so check bonus !== null explicitly.
+      bonusStamp: bonus !== null && typeof bonus === "object" ? { card: bonus } : undefined,
       googleUrl: business?.profile?.googleReviewUrl || undefined,
     });
   } catch (e) {

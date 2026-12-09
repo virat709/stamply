@@ -10,7 +10,7 @@ import { QrDownloadButtons } from "@/components/QrDownloadButtons";
 import BillingBanner from "@/components/BillingBanner";
 import { escapeCsvField } from "@/lib/csv";
 import {
-  getBusiness, saveBusiness, addStampByContact, redeemReward,
+  getBusiness, saveBusiness, addStamp, addStampByContact, redeemReward,
   createStampToken, getStampToken, getBusinessStats, lookupCard,
   listReviews, listVerificationRequests, approveVerificationRequest,
   getOwnerBusinesses,
@@ -149,7 +149,15 @@ export default function Dashboard() {
             {tab === "home" && <HomeTab business={business} onSaved={setBusiness} />}
             {tab === "redeem" && <RedeemPanel businessId={params.businessId} />}
             {tab === "verify" && <VerifyPanel businessId={params.businessId} />}
-            {tab === "overview" && <Overview stats={stats} business={business} />}
+            {tab === "overview" && (
+              <Overview
+                stats={stats}
+                business={business}
+                onRefreshStats={() => {
+                  getBusinessStats(params.businessId).then(setStats).catch(() => {});
+                }}
+              />
+            )}
             {tab === "settings" && (
               <section className="space-y-5 pt-2">
                 <RulesForm business={business} onSaved={setBusiness} />
@@ -243,10 +251,10 @@ function CounterQrCard({ businessId, size = 220, prominent = false }: {
         if (fresh?.used) {
           setToken({ ...fresh });
           setToast({ msg: "✓ Customer collected stamp! Rotating QR code…" });
-          // Automatically change the QR code after scan is completed
+          // Automatically rotate the QR code immediately after scan completes
           setTimeout(() => {
             void generate();
-          }, 800);
+          }, 250);
         } else if (fresh?.invalidated) {
           setToken({ ...fresh });
           setToast({ msg: "Code refreshed — this one was retired." });
@@ -260,7 +268,7 @@ function CounterQrCard({ businessId, size = 220, prominent = false }: {
         /* ignore network poll glitches */
       }
     };
-    const t = setInterval(tick, 3_000);
+    const t = setInterval(tick, 2_000);
     return () => {
       stopped = true;
       clearInterval(t);
@@ -522,23 +530,24 @@ function CommunityQrCard({ business, onSaved }: { business: Business; onSaved: (
   );
 }
 
-// ─── Manual stamp (inside Settings) ──────────────────────────────────────────
-function ManualStamp({ businessId }: { businessId: string }) {
+// ─── Manual stamp (shared by Overview & Settings) ───────────────────────────
+function ManualStamp({ businessId, onStamped }: { businessId: string; onStamped?: () => void }) {
   const [lookup, setLookup] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function doStamp() {
-    if (!lookup.trim()) { setMsg("Enter a phone number or email."); return; }
+    if (!lookup.trim()) { setMsg({ text: "Enter a phone number or email.", kind: "error" }); return; }
     setBusy(true);
     setMsg(null);
     try {
       const res = await addStampByContact(businessId,
         lookup.includes("@") ? { email: lookup.trim() } : { phone: lookup.trim() });
-      setMsg(res.message);
-      setLookup("");
+      const isErr = /not found|hasn't joined|already|wait|redeem|enter/i.test(res.message);
+      setMsg({ text: res.message, kind: isErr ? "error" : "ok" });
+      if (!isErr) onStamped?.();
     } catch (e) {
-      setMsg((e as Error).message || "Could not add stamp. Try again.");
+      setMsg({ text: (e as Error).message || "Could not add stamp. Try again.", kind: "error" });
     } finally {
       setBusy(false);
     }
@@ -546,37 +555,71 @@ function ManualStamp({ businessId }: { businessId: string }) {
 
   return (
     <div className={cardCls}>
-      <h2 className="font-bold">Manual stamp</h2>
-      <p className="text-sm text-neutral-400 mt-1">Look up a customer by phone or email and add a stamp.</p>
-      <input
-        value={lookup}
-        onChange={(e) => setLookup(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doStamp(); } }}
-        placeholder="Phone or email"
-        className={`${inputCls} mt-4`}
-        disabled={busy}
-      />
-      <button type="button" className="mt-3 btn-ghost rounded-full px-5 py-2.5 font-semibold disabled:opacity-50 w-full"
-        onClick={doStamp} disabled={busy}>
-        {busy ? "Stamping…" : "Add stamp"}
-      </button>
-      {msg && <p className="mt-3 text-sm text-[#f0d98c]">{msg}</p>}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-bold">Quick manual stamp</h2>
+          <p className="text-sm text-neutral-400 mt-0.5">Look up a customer by phone or email and tap to stamp instantly.</p>
+        </div>
+        {lookup && (
+          <button
+            type="button"
+            onClick={() => { setLookup(""); setMsg(null); }}
+            className="text-xs text-neutral-400 hover:text-neutral-200 shrink-0"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <input
+          value={lookup}
+          onChange={(e) => setLookup(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doStamp(); } }}
+          placeholder="Phone or email"
+          className={`${inputCls} flex-1`}
+          disabled={busy}
+        />
+        <button
+          type="button"
+          className="btn-gold shrink-0 rounded-full px-5 py-3 font-bold text-sm disabled:opacity-50 active:scale-95 transition-transform"
+          onClick={doStamp}
+          disabled={busy}
+        >
+          {busy ? "Adding…" : "+1 Stamp"}
+        </button>
+      </div>
+      {msg && (
+        <p className={`mt-3 text-sm font-medium ${msg.kind === "error" ? "text-red-400" : "text-emerald-300"}`}>
+          {msg.text}
+        </p>
+      )}
     </div>
   );
 }
 
 // ─── Customer History Item Card ───────────────────────────────────────────────
-function CustomerCardItem({ customer, requiredStamps }: { customer: Customer; requiredStamps: number }) {
+function CustomerCardItem({
+  customer,
+  requiredStamps,
+  onQuickStamp,
+  stamping,
+}: {
+  customer: Customer;
+  requiredStamps: number;
+  onQuickStamp: (customerId: string) => Promise<void>;
+  stamping: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const wa = customer.phoneNumber ? whatsappLink(customer.phoneNumber) : null;
   const history = customer.history || [];
   const curStamps = customer.currentStamps ?? 0;
   const totalStamps = customer.totalStamps ?? curStamps;
   const totalRedeemed = customer.totalRedemptions ?? 0;
+  const cardFull = curStamps >= requiredStamps;
 
   return (
     <li className="py-3.5 space-y-2">
-      {/* top row: name, contact, wa */}
+      {/* top row: name, contact, wa, +1 stamp */}
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -595,9 +638,19 @@ function CustomerCardItem({ customer, requiredStamps }: { customer: Customer; re
           </div>
           <p className="text-xs text-neutral-400 mt-0.5">{customer.phoneNumber || customer.email || "No contact"}</p>
         </div>
-        <span className="text-[11px] text-neutral-400 shrink-0">
-          Last: {new Date(customer.lastVisitedAt).toLocaleDateString()}
-        </span>
+        <div className="flex flex-col items-end gap-1.5 shrink-0">
+          <button
+            type="button"
+            disabled={stamping || cardFull}
+            onClick={() => void onQuickStamp(customer.id)}
+            className="btn-gold rounded-full px-3 py-1 text-xs font-bold disabled:opacity-45 active:scale-95 transition-transform"
+          >
+            {stamping ? "Adding…" : cardFull ? "Reward ready" : "+1 Stamp"}
+          </button>
+          <span className="text-[11px] text-neutral-400">
+            Last: {new Date(customer.lastVisitedAt).toLocaleDateString()}
+          </span>
+        </div>
       </div>
 
       {/* loyalty metrics row */}
@@ -669,8 +722,27 @@ function CustomerCardItem({ customer, requiredStamps }: { customer: Customer; re
 }
 
 // ─── Overview tab ─────────────────────────────────────────────────────────────
-function Overview({ stats, business }: { stats: BusinessStats | null; business: Business }) {
+function Overview({ stats, business, onRefreshStats }: { stats: BusinessStats | null; business: Business; onRefreshStats: () => void }) {
   const reqStamps = business.loyaltyRule.requiredStamps;
+  const [stampingId, setStampingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; kind?: "ok" | "error" } | null>(null);
+
+  async function handleQuickStamp(customerId: string) {
+    setStampingId(customerId);
+    try {
+      const res = await addStamp(business.id, customerId);
+      if (res.error || !res.card) {
+        setToast({ msg: res.error ?? "Could not add stamp.", kind: "error" });
+      } else {
+        setToast({ msg: `Stamp added — ${res.card.currentStamps}/${reqStamps}` });
+        onRefreshStats();
+      }
+    } catch (e) {
+      setToast({ msg: (e as Error).message || "Could not add stamp.", kind: "error" });
+    } finally {
+      setStampingId(null);
+    }
+  }
 
   return (
     <section className="pt-2 space-y-4">
@@ -680,6 +752,8 @@ function Overview({ stats, business }: { stats: BusinessStats | null; business: 
         <Stat label="Rewards Claimed" value={stats?.totalRedemptions ?? 0} />
         <Stat label="Redemption Rate" value={stats ? `${stats.redemptionRate}%` : "0%"} />
       </div>
+
+      <ManualStamp businessId={business.id} onStamped={onRefreshStats} />
 
       <div className={cardCls}>
         <div className="flex items-center justify-between">
@@ -740,11 +814,18 @@ function Overview({ stats, business }: { stats: BusinessStats | null; business: 
             </li>
           ) : (
             stats.customers.map((c) => (
-              <CustomerCardItem key={c.id} customer={c} requiredStamps={reqStamps} />
+              <CustomerCardItem
+                key={c.id}
+                customer={c}
+                requiredStamps={reqStamps}
+                stamping={stampingId === c.id}
+                onQuickStamp={handleQuickStamp}
+              />
             ))
           )}
         </ul>
       </div>
+      <Toast toast={toast} onDone={() => setToast(null)} />
     </section>
   );
 }
@@ -888,7 +969,7 @@ function VerifyPanel({ businessId }: { businessId: string }) {
     const first = setTimeout(() => { void load(); }, 0);
     const t = setInterval(() => {
       if (document.visibilityState !== "hidden") void load();
-    }, 5_000);
+    }, 2_500);
     return () => {
       clearTimeout(first);
       clearInterval(t);
@@ -1078,7 +1159,8 @@ async function logoFileToDataUrl(file: File): Promise<string> {
       width,
       height,
     );
-    return canvas.toDataURL("image/png");
+    const webp = canvas.toDataURL("image/webp", 0.88);
+    return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
@@ -1086,6 +1168,8 @@ async function logoFileToDataUrl(file: File): Promise<string> {
 
 function ProfileForm({ business, onSaved }: { business: Business; onSaved: (b: Business) => void }) {
   const p = business.profile ?? {};
+  const [businessName, setBusinessName] = useState(business.name);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<RestaurantType>(
     p.restaurantType ?? detectRestaurantType(business.name, business.loyaltyRule?.rewardDescription)
   );
@@ -1113,7 +1197,7 @@ function ProfileForm({ business, onSaved }: { business: Business; onSaved: (b: B
   useEffect(() => {
     setValue("communityUrl", p.communityUrl ?? "");
   }, [p.communityUrl, setValue]);
-  const orUndef = (s: string | undefined) => (s && s.trim() !== "" ? s : undefined);
+  const cleanStr = (s: string | undefined) => (s ? s.trim() : "");
 
   async function handleLogoFile(file?: File) {
     if (!file) return;
@@ -1131,6 +1215,12 @@ function ProfileForm({ business, onSaved }: { business: Business; onSaved: (b: B
   return (
     <form className={cardCls + " space-y-4"}
       onSubmit={handleSubmit(async (v) => {
+        const cleanName = businessName.trim();
+        if (!cleanName) {
+          setNameError("Enter your café or restaurant name.");
+          return;
+        }
+        setNameError(null);
         setSaving(true); setToast(null);
         try {
           const trimmedLogo = logoUrl.trim();
@@ -1140,15 +1230,16 @@ function ProfileForm({ business, onSaved }: { business: Business; onSaved: (b: B
               : trimmedLogo;
           const updated: Business = {
             ...business,
+            name: cleanName,
             logoUrl: normalizedLogo,
             profile: {
-              phone: orUndef(v.phone),
-              address: orUndef(v.address),
-              openingHours: orUndef(v.openingHours),
-              communityUrl: orUndef(v.communityUrl),
-              websiteUrl: orUndef(v.websiteUrl),
-              menuUrl: orUndef(v.menuUrl),
-              googleReviewUrl: orUndef(v.googleReviewUrl),
+              phone: cleanStr(v.phone),
+              address: cleanStr(v.address),
+              openingHours: cleanStr(v.openingHours),
+              communityUrl: cleanStr(v.communityUrl),
+              websiteUrl: cleanStr(v.websiteUrl),
+              menuUrl: cleanStr(v.menuUrl),
+              googleReviewUrl: cleanStr(v.googleReviewUrl),
               restaurantType: selectedType,
               reservationsEnabled: p.reservationsEnabled ?? false,
             },
@@ -1162,7 +1253,19 @@ function ProfileForm({ business, onSaved }: { business: Business; onSaved: (b: B
         } finally { setSaving(false); }
       })}>
       <h2 className="font-bold">Restaurant profile</h2>
-      <p className="text-sm text-neutral-400">Shown on customer stamp cards and community invites.</p>
+      <p className="text-sm text-neutral-400">Shown on customer stamp cards, join page and community invites.</p>
+
+      <label className="block text-sm text-neutral-300">
+        Café / Restaurant name
+        <input
+          value={businessName}
+          onChange={(e) => { setBusinessName(e.target.value); setNameError(null); }}
+          maxLength={80}
+          placeholder="Ember & Oak Café"
+          className={`${inputCls} mt-1`}
+        />
+        {nameError && <span className="mt-1 block text-xs text-red-400">{nameError}</span>}
+      </label>
 
       {/* Restaurant stamp logo picker */}
       <div className="space-y-2 pt-1">

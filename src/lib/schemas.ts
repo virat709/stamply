@@ -31,11 +31,11 @@ export const loyaltyRuleSchema = z.object({
     (v) => (v === "" || v === undefined ? null : v),
     z.string().nullable().optional()
   ),
-  // Empty string means "no minimum spend" -> undefined, so an empty field
-  // is stored as null instead of being coerced to 0 by z.coerce.number().
+  // Empty string or null means "no minimum spend" -> null, so Firestore never
+  // receives undefined and an empty field isn't coerced to 0.
   minSpend: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().min(0, "Must be zero or more").optional()
+    (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+    z.number().min(0, "Must be zero or more").nullable().optional()
   ),
 });
 
@@ -112,7 +112,8 @@ export const businessSaveSchema = z.object({
         (s) =>
           s === "" ||
           /^data:image\/(png|jpeg|webp);base64,/i.test(s) ||
-          /^https?:\/\/\S+\.\S+/.test(s),
+          /^https?:\/\/\S+\.\S+/.test(s) ||
+          /^https?:\/\/localhost(:\d+)?(\/\S*)?$/.test(s),
         "Enter a valid image URL"
       )
   ),

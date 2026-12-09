@@ -217,6 +217,14 @@ export async function getCard(cardId: string): Promise<StampCard | null> {
   return read().cards.find((c) => c.id === cardId) ?? null;
 }
 
+export async function getCardWithBusiness(cardId: string): Promise<{ card: StampCard; business: Business } | null> {
+  const card = await getCard(cardId);
+  if (!card) return null;
+  const business = await getBusiness(card.businessId);
+  if (!business) return null;
+  return { card, business };
+}
+
 export async function getCardFor(businessId: string, customerId: string): Promise<StampCard | null> {
   return read().cards.find((c) => c.businessId === businessId && c.customerId === customerId) ?? null;
 }
@@ -232,9 +240,13 @@ export async function getOrCreateCard(businessId: string, customerId: string): P
   return card;
 }
 
-const STAMP_COOLDOWN_MS = 60_000;
+const STAMP_COOLDOWN_MS = 3_000;
 
-export async function addStamp(businessId: string, customerId: string): Promise<{ card: StampCard | null; error?: string }> {
+export async function addStamp(
+  businessId: string,
+  customerId: string,
+  opts?: { skipCooldown?: boolean }
+): Promise<{ card: StampCard | null; error?: string }> {
   const db = read();
   const card = db.cards.find((c) => c.businessId === businessId && c.customerId === customerId);
   // Manual stamps never create a card (and therefore never create a phantom
@@ -245,8 +257,8 @@ export async function addStamp(businessId: string, customerId: string): Promise<
   const lastStamp = [...db.visits]
     .filter((v) => v.businessId === businessId && v.customerId === customerId && v.type === "stamp_added")
     .sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp))[0];
-  if (lastStamp && Date.now() - +new Date(lastStamp.timestamp) < STAMP_COOLDOWN_MS) {
-    return { card, error: "Stamp already added recently. Please wait a minute before adding another." };
+  if (!opts?.skipCooldown && lastStamp && Date.now() - +new Date(lastStamp.timestamp) < STAMP_COOLDOWN_MS) {
+    return { card, error: "Stamp already added recently. Please wait a few seconds before adding another." };
   }
   const business = db.businesses.find((b) => b.id === businessId);
   const max = business?.loyaltyRule.requiredStamps ?? 10;
@@ -317,7 +329,21 @@ export async function submitCollect(input: {
   const existing = findLocalCustomerByPhone(phone);
 
   if (existing) {
-    const card = await getOrCreateCard(business.id, existing.id);
+    const existingCard = await getCardFor(business.id, existing.id);
+    if (input.code) {
+      const card = existingCard ?? (await getOrCreateCard(business.id, existing.id));
+      const stamped = await redeemStampToken(business.id, input.code, existing.id);
+      if (stamped.ok) {
+        return { status: "stamped", cardId: card.id, customerId: existing.id };
+      }
+      if (!existingCard) {
+        return { status: "registered", cardId: card.id, customerId: existing.id, error: stamped.error };
+      }
+    } else if (!existingCard) {
+      const card = await getOrCreateCard(business.id, existing.id);
+      return { status: "registered", cardId: card.id, customerId: existing.id };
+    }
+    const card = existingCard ?? (await getOrCreateCard(business.id, existing.id));
     const verification = await createVerificationRequest(business.id, existing.id, input.name ?? "", phone);
     return {
       status: "pending_verification",
@@ -413,8 +439,8 @@ export async function redeemStampToken(businessId: string, code: string, custome
   if (token.used || token.invalidated) return { ok: false, error: "This code has already been used." };
   if (+new Date(token.expiresAt) < Date.now()) return { ok: false, error: "This code has expired." };
   // Stamp first. Only consume the code if the stamp actually landed, so a
-  // cooldown/full-card failure does not burn a valid counter code.
-  const res = await addStamp(businessId, customerId);
+  // full-card failure does not burn a valid counter code.
+  const res = await addStamp(businessId, customerId, { skipCooldown: true });
   if (!res.card || res.error) return { ok: false, error: res.error ?? "Could not add the stamp." };
   const fresh = read();
   const freshToken = fresh.tokens.find((t) => t.businessId === businessId && t.code === code.toUpperCase());
@@ -482,8 +508,8 @@ export async function submitReview(
   // or full-card failure must not consume the 7-day allowance.
   let bonus: SubmitReviewResult["bonusStamp"];
   if (rating >= 4 && input.customerId && !recentBonus) {
-    const res = await addStamp(businessId, input.customerId);
-    if (res.card) bonus = { card: res.card, error: res.error };
+    const res = await addStamp(businessId, input.customerId, { skipCooldown: true });
+    if (res.card && !res.error) bonus = { card: res.card };
   }
   const review: Review = {
     id: uid(),

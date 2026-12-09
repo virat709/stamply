@@ -102,8 +102,17 @@ export const createCustomer = async (): Promise<Customer> => {
 export const touchCustomer = async (): Promise<void> => {};
 
 export async function getCard(cardId: string): Promise<StampCard> {
-  const { card } = await api<{ card: StampCard }>(`/api/card/${encodeURIComponent(cardId)}`);
-  return { ...card, customerId: (card as StampCard & { customerId?: string }).customerId ?? "", businessId: card.businessId };
+  const { card } = await getCardWithBusiness(cardId);
+  return card;
+}
+
+/** Single-round-trip fetch for the customer card portal (returns both card & public business info). */
+export async function getCardWithBusiness(cardId: string): Promise<{ card: StampCard; business: Business }> {
+  const { card, business } = await api<{ card: StampCard; business: Business }>(`/api/card/${encodeURIComponent(cardId)}`);
+  return {
+    card: { ...card, customerId: (card as StampCard & { customerId?: string }).customerId ?? "", businessId: card.businessId },
+    business,
+  };
 }
 export async function getCardFor(_businessId: string, _customerId: string): Promise<StampCard | null> {
   void _businessId;

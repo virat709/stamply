@@ -51,6 +51,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ cardId: 
       business: {
         id: business.id,
         name: business.name,
+        logoUrl: business.logoUrl ?? undefined,
         loyaltyRule: business.loyaltyRule,
         profile: business.profile ?? undefined,
       },

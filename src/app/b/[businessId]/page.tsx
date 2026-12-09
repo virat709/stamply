@@ -12,6 +12,7 @@ import { BusinessAvatar, LoyalkardMark, IconUser, IconWhatsapp, IconSparkle } fr
 import type { Business } from "@/lib/types";
 import { detectRestaurantType } from "@/lib/types";
 import { StampIcon } from "@/components/StampGrid";
+import { safeUrl } from "@/lib/url";
 
 // First visit: register (name + phone) and collect the stamped code.
 // Returning visits: staff must verify the customer before the stamp lands.
@@ -30,6 +31,20 @@ function JoinInner() {
     business?.loyaltyRule?.rewardDescription,
     business?.profile?.restaurantType
   );
+  const profile = business?.profile ?? {};
+  const directionsUrl = profile.address
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(profile.address)}`
+    : null;
+  const whatsappUrl = profile.phone
+    ? `https://wa.me/${profile.phone.replace(/\D/g, "")}`
+    : null;
+  const quickLinks = [
+    safeUrl(profile.menuUrl) && { href: safeUrl(profile.menuUrl)!, label: "Menu", emoji: "🍽️" },
+    safeUrl(profile.websiteUrl) && { href: safeUrl(profile.websiteUrl)!, label: "Website", emoji: "🌐" },
+    directionsUrl && { href: directionsUrl, label: "Directions", emoji: "📍" },
+    whatsappUrl && { href: whatsappUrl, label: "WhatsApp", emoji: "💬" },
+    safeUrl(profile.googleReviewUrl) && { href: safeUrl(profile.googleReviewUrl)!, label: "Reviews", emoji: "⭐" },
+  ].filter(Boolean) as { href: string; label: string; emoji: string }[];
   const {
     register,
     handleSubmit,
@@ -182,6 +197,29 @@ function JoinInner() {
               Collect <span className="font-bold text-[#f0d98c]">{requiredStamps} stamps</span> — {rewardDescription}.
             </p>
           </div>
+
+          {(profile.address || profile.openingHours || profile.phone || quickLinks.length > 0) && (
+            <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 space-y-1.5 text-xs text-neutral-300">
+              {profile.openingHours && <p>🕒 {profile.openingHours}</p>}
+              {profile.address && <p>📍 {profile.address}</p>}
+              {profile.phone && <p>📞 {profile.phone}</p>}
+              {quickLinks.length > 0 && (
+                <div className="pt-1.5 flex flex-wrap gap-1.5">
+                  {quickLinks.map((q) => (
+                    <a
+                      key={q.label}
+                      href={q.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-neutral-200 hover:border-[#d4af37]/40 transition-colors"
+                    >
+                      {q.emoji} {q.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* welcome back — details pre-filled from this device's last visit */}
           {savedContact?.name && (

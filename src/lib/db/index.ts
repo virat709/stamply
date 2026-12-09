@@ -14,6 +14,7 @@ export const saveBusiness = impl.saveBusiness;
 export const createBusiness = impl.createBusiness;
 export const getOwnerBusinesses = impl.getOwnerBusinesses;
 export const getCard = impl.getCard;
+export const getCardWithBusiness = (impl as typeof local & typeof server).getCardWithBusiness;
 export const getCardFor = impl.getCardFor;
 export const getOrCreateCard = impl.getOrCreateCard;
 export const addStamp = impl.addStamp;

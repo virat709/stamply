@@ -21,8 +21,8 @@ import type {
 //    app runs fully through THIS code even without a service account.
 // ---------------------------------------------------------------------------
 
-export const STAMP_COOLDOWN_MS = 60_000;
-export const COOLDOWN_MSG = "Stamp already added recently. Please wait a minute before adding another.";
+export const STAMP_COOLDOWN_MS = 3_000;
+export const COOLDOWN_MSG = "Stamp already added recently. Please wait a few seconds before adding another.";
 export const CARD_FULL_MSG = "Reward already unlocked — redeem it first!";
 export const VERIFICATION_TTL_MS = 5 * 60_000;
 export const TOKEN_TTL_MS = 5 * 60_000;
@@ -72,10 +72,21 @@ export function normalizePhone(phone?: string): string {
   return (phone ?? "").replace(/[^0-9+]/g, "");
 }
 
+export interface StampOptions {
+  skipCooldown?: boolean;
+  maxStamps?: number;
+}
+
 /** Shared preconditions for granting a stamp. Thrown inside transactions. */
-export function stampGuard(c: { currentStamps: number; lastStampAt?: string }, max: number): void {
+export function stampGuard(
+  c: { currentStamps: number; lastStampAt?: string },
+  max: number,
+  opts?: { skipCooldown?: boolean }
+): void {
   if (c.currentStamps >= max) throw new Error(CARD_FULL_MSG);
-  if (c.lastStampAt && Date.now() - +new Date(c.lastStampAt) < STAMP_COOLDOWN_MS) throw new Error(COOLDOWN_MSG);
+  if (!opts?.skipCooldown && c.lastStampAt && Date.now() - +new Date(c.lastStampAt) < STAMP_COOLDOWN_MS) {
+    throw new Error(COOLDOWN_MSG);
+  }
 }
 
 export interface CollectOutcome {
@@ -103,13 +114,14 @@ export interface Store {
    *  concurrent request won the race — the caller must use the returning-
    *  customer (verification) flow, never grant a claim. */
   registerCustomer(input: { name?: string; phoneNumber: string }): Promise<{ customer: Customer; created: boolean }>;
+  updateCustomerName?(customerId: string, name: string): Promise<void>;
   // cards + stamps (all mutations atomic server-side)
   getCard(cardId: string): Promise<StampCard | null>;
   getCardFor(businessId: string, customerId: string): Promise<StampCard | null>;
   getOrCreateCard(businessId: string, customerId: string): Promise<StampCard>;
   /** Validate + consume a counter code and apply the stamp in one atomic op. */
-  stampWithToken(businessId: string, code: string, customerId: string): Promise<StampCard | string>;
-  addStamp(businessId: string, customerId: string): Promise<StampCard | string>;
+  stampWithToken(businessId: string, code: string, customerId: string, maxStamps?: number): Promise<StampCard | string>;
+  addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string>;
   redeemReward(businessId: string, cardId: string): Promise<StampCard | string>;
   // counter tokens
   createToken(businessId: string): Promise<StampToken>;

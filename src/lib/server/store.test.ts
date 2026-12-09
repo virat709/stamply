@@ -79,7 +79,13 @@ describe("stampGuard", () => {
   it("rejects a stamp within the cooldown window", () => {
     expect(() =>
       stampGuard({ currentStamps: 3, lastStampAt: new Date().toISOString() }, 10)
-    ).toThrow(/wait a minute/i);
+    ).toThrow(/wait a few seconds/i);
+  });
+
+  it("allows rapid stamps when skipCooldown is enabled", () => {
+    expect(() =>
+      stampGuard({ currentStamps: 3, lastStampAt: new Date().toISOString() }, 10, { skipCooldown: true })
+    ).not.toThrow();
   });
 
   it("allows a stamp after the cooldown", () => {

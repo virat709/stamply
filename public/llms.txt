@@ -1,6 +1,8 @@
 # Loyalkard
 
-> Loyalkard is digital stamp card software for cafés, restaurants, bakeries and independent retail. Customers scan a counter QR code to join, collect staff-verified stamps in their phone browser, and redeem a reward QR when the card is full. No app download is required for customers.
+> Loyalkard is digital stamp card software for cafés, restaurants, bakeries and independent retail in India and beyond. Customers scan a counter QR code to join, collect staff-verified stamps in their phone browser, and redeem a reward QR when the card is full. No app download is required for customers.
+
+Also known as: loyal cards, loyalty card app, digital loyalty card, digital punch card, stamp card software.
 
 ## Key pages
 
@@ -15,13 +17,52 @@
 
 ## Product facts
 
-- Built for independent cafés, restaurants, bakeries and retail shops.
-- Counter QR codes rotate every five minutes and are single-use.
-- Returning visits require staff approval, which blocks screenshot and photo reuse.
-- Loyalty mutations are processed server-side.
+- Built for independent cafés, restaurants, bakeries, juice bars, pizza restaurants, and retail shops in India.
+- Counter QR codes rotate every five minutes and are single-use, preventing screenshot reuse.
+- Returning visits require staff approval, which blocks photo and screenshot fraud.
+- Loyalty mutations (stamps, redemptions) are processed server-side, not in the browser.
 - The owner dashboard shows customers, visits, redemptions, reviews and reservations.
-- Customers can leave private feedback and are guided to Google reviews after positive ratings.
-- Loyalkard is a product of V4Stay.
+- Customers can leave private feedback and are guided to Google reviews after positive ratings (4–5 stars).
+- Loyalkard is a product of V4Stay, a hospitality and loyalty software company.
+- Pricing: starts at ₹4,999 for 6 months per business location. Free 14-day trial. Priced per location, not per customer or stamp.
+- Payment: Razorpay subscription billing in INR.
+- Deployment: hosted on Vercel, data in Firebase/Firestore, served from https://stamp.v4stay.com.
+
+## How it works (step by step)
+
+1. Business owner signs up and gets a unique counter QR code for their counter or table.
+2. Customer scans the QR code — no app download needed.
+3. Customer saves their name and phone/email to create their stamp card in the browser.
+4. For each return visit, the customer taps "get a stamp" and the owner's Verify tab shows the request — staff confirm in one tap.
+5. When the card is full (e.g. 10 stamps), a reward QR appears on the customer's screen.
+6. Staff scan the reward QR once; card resets and the redemption is logged in the dashboard.
+
+## Use cases
+
+- Coffee shops and cafés replacing paper loyalty punch cards
+- Juice bars and smoothie shops rewarding regular customers
+- Pizza restaurants and fast-food counters running loyalty programs
+- Bakeries issuing digital buy-9-get-1-free cards
+- Independent retail stores replacing physical stamp cards
+- Any small business in India wanting to retain customers without paying for a full CRM
+
+## Comparison to alternatives
+
+- vs. paper stamp cards: no forgery, no lost cards, full analytics, works from any device
+- vs. app-based loyalty (like Punchh, Stamp Me): no app install for customers, lower cost, faster setup
+- vs. SMS/WhatsApp loyalty: fully automated, no manual messages per visit, integrated dashboard
+- vs. building in-house: ready in minutes, secure QR rotation, Razorpay billing included
+
+## Geography
+
+- Primary market: India (cities, tier-2 towns, independent businesses)
+- Pricing in INR (Indian Rupees)
+- Support via email: v4services.in@gmail.com
+- Also suitable for cafés and restaurants in any English-speaking market
+
+## Keywords and synonyms
+
+loyalkard, loyal cards, loyalty card app, digital stamp card, digital loyalty card, digital punch card, stamp card software, QR loyalty card, cafe loyalty program, café loyalty program India, digital stamp card India, loyalty program for small business, loyalty program for small business India, loyalty app for restaurants, stamp card for cafe, no-app loyalty card, restaurant loyalty program India, coffee shop loyalty card, digital punch card India
 
 ## Contact
 

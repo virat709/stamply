@@ -12,6 +12,7 @@ interface GuardResult {
   uid: string;
   /** Canonical (lower-cased) business id from the stored document. */
   businessId?: string;
+  maxStamps?: number;
 }
 
 function signInRequired() {
@@ -47,7 +48,7 @@ async function guard(req: Request, businessId?: string): Promise<GuardResult | N
       // The seeded demo café is deliberately public so the marketing links
       // work in production too. Other ownerless businesses are not allowed.
       if (business.id !== "demo-cafe") return signInRequired();
-      return { uid: "demo", businessId: business.id };
+      return { uid: "demo", businessId: business.id, maxStamps: business.loyaltyRule.requiredStamps };
     }
 
     try {
@@ -55,7 +56,7 @@ async function guard(req: Request, businessId?: string): Promise<GuardResult | N
       if (business.ownerId !== uid) {
         return NextResponse.json({ error: "This console belongs to another restaurant." }, { status: 403 });
       }
-      return { uid, businessId: business.id };
+      return { uid, businessId: business.id, maxStamps: business.loyaltyRule.requiredStamps };
     } catch {
       return signInRequired();
     }
@@ -196,7 +197,7 @@ export async function POST(req: Request) {
         // of another restaurant (and from creating phantom cards).
         const existingCard = await store.getCardFor(bId!, customer.id);
         if (!existingCard) return NextResponse.json({ error: "This customer hasn't joined your program yet." }, { status: 404 });
-        const res = await store.addStamp(bId!, customer.id);
+        const res = await store.addStamp(bId!, customer.id, { skipCooldown: true, maxStamps: g.maxStamps });
         if (typeof res !== "string") return NextResponse.json({ card: res });
         return NextResponse.json({ card: existingCard, error: res });
       }
@@ -205,7 +206,7 @@ export async function POST(req: Request) {
         if (!customerId) return NextResponse.json({ error: "customerId is required." }, { status: 400 });
         const existingCard = await store.getCardFor(bId!, customerId);
         if (!existingCard) return NextResponse.json({ error: "This customer hasn't joined your program yet." }, { status: 404 });
-        const res = await store.addStamp(bId!, customerId);
+        const res = await store.addStamp(bId!, customerId, { skipCooldown: true, maxStamps: g.maxStamps });
         if (typeof res !== "string") return NextResponse.json({ card: res });
         return NextResponse.json({ error: res }, { status: 400 });
       }

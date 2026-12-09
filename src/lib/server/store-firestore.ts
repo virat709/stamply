@@ -7,7 +7,7 @@ import { autoFeedback } from "@/lib/review-feedback";
 import { adminCredentials, firebasePrivateKey } from "./config";
 import {
   businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone, safeDecode,
-  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type Store,
+  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
 } from "./store";
 
 // Production store: Firebase Admin SDK. Requires a service account in env:
@@ -27,12 +27,21 @@ let fsDb: Firestore | null = null;
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 
 function ensureApps(): void {
+  const existingApp = getApps().find((a: App) => a.name === "loyalkard-data");
+  const createdNow = !existingApp && Boolean(clientEmail && privateKey && projectId);
   const dataApp =
     clientEmail && privateKey && projectId
-      ? getApps().find((a: App) => a.name === "loyalkard-data") ??
-        initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) }, "loyalkard-data")
+      ? existingApp ??
+      initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) }, "loyalkard-data")
       : null;
   fsDb = dataApp ? getFirestore(dataApp) : null;
+  if (fsDb && createdNow) {
+    try {
+      fsDb.settings({ ignoreUndefinedProperties: true });
+    } catch {
+      /* already configured */
+    }
+  }
 
   if (projectId) {
     // Firebase's public signing keys for Id tokens.
@@ -96,6 +105,19 @@ function clean<T extends object>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
 
+/** Recursively strip undefined keys so Firestore never rejects nested objects. */
+function cleanDeep<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(cleanDeep) as unknown as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = cleanDeep(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 const NOT_JOINED_MSG = "This customer hasn't joined your stamp card yet — ask them to scan your counter QR first.";
 
 /** Apply one stamp inside a transaction. All reads happen before writes, so
@@ -108,7 +130,8 @@ async function stampInTx(
   customerId: string,
   max: number,
   now: string,
-  createIfMissing: boolean
+  createIfMissing: boolean,
+  opts?: { skipCooldown?: boolean }
 ): Promise<StampCard | string> {
   const snap = await tx.get(cardRef);
   if (!snap.exists) {
@@ -124,17 +147,19 @@ async function stampInTx(
     };
     tx.set(cardRef, data);
     tx.set(d.collection("visits").doc(), { customerId, businessId, timestamp: now, type: "stamp_added" });
+    tx.set(d.collection("customers").doc(customerId), { lastVisitedAt: now }, { merge: true });
     return { id: cardRef.id, ...data } as StampCard;
   }
   const existing = snap.data() as StampCard;
   try {
-    stampGuard(existing, max);
+    stampGuard(existing, max, opts);
   } catch (e) {
     return (e as Error).message;
   }
   const nextStamps = existing.currentStamps + 1;
   tx.update(cardRef, { currentStamps: nextStamps, updatedAt: now, lastStampAt: now });
   tx.set(d.collection("visits").doc(), { customerId, businessId, timestamp: now, type: "stamp_added" });
+  tx.set(d.collection("customers").doc(customerId), { lastVisitedAt: now }, { merge: true });
   return { ...existing, id: cardRef.id, currentStamps: nextStamps, updatedAt: now, lastStampAt: now };
 }
 
@@ -195,13 +220,21 @@ class FirestoreStore implements Store {
     if (existing.ownerId && existing.ownerId !== ownerId) throw new Error("Not your business console.");
     // Never mass-assign the client payload: ownerId/createdAt must not be
     // mutable through the dashboard API.
+    const rule = b.loyaltyRule ?? existing.loyaltyRule;
     const data: Record<string, unknown> = {
       name: b.name ?? existing.name,
-      loyaltyRule: b.loyaltyRule ?? existing.loyaltyRule,
+      loyaltyRule: {
+        requiredStamps: rule.requiredStamps,
+        rewardDescription: rule.rewardDescription,
+        expiresAt: rule.expiresAt ?? null,
+        minSpend: rule.minSpend ?? null,
+      },
     };
-    if (b.profile !== undefined) data.profile = b.profile;
+    if (b.profile !== undefined) data.profile = cleanDeep(b.profile);
     if (b.logoUrl !== undefined) data.logoUrl = b.logoUrl;
-    await dataDb().collection("businesses").doc(businessKey(b.id)).set(data, { merge: true });
+    // Use .update on the resolved doc id so replacing profile/loyaltyRule
+    // clears any fields the owner erased instead of leaving stale merged keys.
+    await dataDb().collection("businesses").doc(existing.id).update(cleanDeep(data));
   }
 
   async findCustomerByPhone(phone: string): Promise<Customer | null> {
@@ -255,6 +288,11 @@ class FirestoreStore implements Store {
       throw new Error("Could not create the customer record.");
     }
   }
+  async updateCustomerName(customerId: string, name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    await dataDb().collection("customers").doc(customerId).set({ name: trimmed }, { merge: true }).catch(() => { });
+  }
 
   async getCard(cardId: string): Promise<StampCard | null> {
     if (!cardId) return null;
@@ -278,6 +316,8 @@ class FirestoreStore implements Store {
   }
   async getCardFor(businessId: string, customerId: string): Promise<StampCard | null> {
     const bId = businessKey(businessId);
+    const direct = await dataDb().collection("stampCards").doc(cardIdFor(bId, customerId)).get();
+    if (direct.exists) return { id: direct.id, ...direct.data() } as StampCard;
     const snap = await dataDb().collection("stampCards").where("businessId", "==", bId).where("customerId", "==", customerId).limit(1).get();
     return snap.empty ? null : ({ id: snap.docs[0].id, ...snap.docs[0].data() } as StampCard);
   }
@@ -297,13 +337,12 @@ class FirestoreStore implements Store {
 
   /** Counter code + stamp in ONE transaction: the token is only consumed
    *  after the card passes the same guards addStamp uses. */
-  async stampWithToken(businessId: string, code: string, customerId: string): Promise<StampCard | string> {
+  async stampWithToken(businessId: string, code: string, customerId: string, maxOverride?: number): Promise<StampCard | string> {
     const d = dataDb();
     const bId = businessKey(businessId);
     const tokenRef = d.collection("stampTokens").doc(tokenDocId(bId, code));
     const cardRef = d.collection("stampCards").doc(cardIdFor(bId, customerId));
-    const business = await this.getBusiness(bId);
-    const max = maxStamps(business);
+    const max = maxOverride ?? maxStamps(await this.getBusiness(bId));
     const now = new Date().toISOString();
     try {
       return await d.runTransaction(async (tx: Transaction) => {
@@ -312,7 +351,9 @@ class FirestoreStore implements Store {
         const t = tSnap.data() as StampToken;
         if (t.used || t.invalidated) return "This code has already been used.";
         if (+new Date(t.expiresAt) < Date.now()) return "This code has expired.";
-        const card = await stampInTx(tx, d, cardRef, bId, customerId, max, now, true);
+        // The token itself is single-use and validated inside this transaction,
+        // so double-submissions already fail on `t.used` — no cooldown needed.
+        const card = await stampInTx(tx, d, cardRef, bId, customerId, max, now, true, { skipCooldown: true });
         if (typeof card === "string") return card;
         tx.update(tokenRef, { used: true, usedByCustomerId: customerId });
         return card;
@@ -322,16 +363,15 @@ class FirestoreStore implements Store {
     }
   }
 
-  async addStamp(businessId: string, customerId: string): Promise<StampCard | string> {
+  async addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string> {
     const d = dataDb();
     const bId = businessKey(businessId);
     const cardRef = d.collection("stampCards").doc(cardIdFor(bId, customerId));
-    const business = await this.getBusiness(bId);
-    const max = maxStamps(business);
+    const max = opts?.maxStamps ?? maxStamps(await this.getBusiness(bId));
     const now = new Date().toISOString();
     try {
       return await d.runTransaction(async (tx: Transaction) =>
-        stampInTx(tx, d, cardRef, bId, customerId, max, now, false)
+        stampInTx(tx, d, cardRef, bId, customerId, max, now, false, { skipCooldown: opts?.skipCooldown })
       );
     } catch (e) {
       return (e as Error).message;
@@ -361,7 +401,7 @@ class FirestoreStore implements Store {
       });
       if (typeof result !== "string") {
         // Audit log after the commit so a transaction retry can't duplicate it.
-        await d.collection("visits").add({ customerId: card.customerId, businessId: bId, timestamp: now, type: "reward_redeemed" }).catch(() => {});
+        await d.collection("visits").add({ customerId: card.customerId, businessId: bId, timestamp: now, type: "reward_redeemed" }).catch(() => { });
       }
       return result;
     } catch (e) {
@@ -372,33 +412,51 @@ class FirestoreStore implements Store {
   async createToken(businessId: string): Promise<StampToken> {
     const d = dataDb();
     const bId = businessKey(businessId);
-    // Rotate: retire every live code for this business before issuing a new
-    // one, so a screenshot of an old QR cannot be reused. `invalidated` is
-    // deliberately separate from `used` so the console doesn't claim a
-    // customer collected a stamp when staff simply refreshed.
-    const existing = await d.collection("stampTokens").where("businessId", "==", bId).get();
-    const batch = d.batch();
-    let writes = 0;
-    for (const doc of existing.docs) {
-      const t = doc.data() as StampToken;
-      if (!t.used && !t.invalidated) {
-        batch.update(doc.ref, { invalidated: true });
-        writes++;
+    // O(1) rotation via activeCounterTokens/{bId} so refreshing a QR doesn't
+    // scan all historical tokens ever created for this business.
+    const activeRef = d.collection("activeCounterTokens").doc(bId);
+    const activeSnap = await activeRef.get();
+    if (activeSnap.exists) {
+      const prevDocId = (activeSnap.data() as { docId?: string } | undefined)?.docId;
+      if (prevDocId) {
+        const prevRef = d.collection("stampTokens").doc(prevDocId);
+        const prevSnap = await prevRef.get();
+        if (prevSnap.exists) {
+          const prev = prevSnap.data() as StampToken;
+          if (!prev.used && !prev.invalidated) {
+            await prevRef.update({ invalidated: true });
+          }
+        }
       }
+    } else {
+      const existing = await d.collection("stampTokens").where("businessId", "==", bId).get();
+      const batch = d.batch();
+      let writes = 0;
+      for (const doc of existing.docs) {
+        const t = doc.data() as StampToken;
+        if (!t.used && !t.invalidated) {
+          batch.update(doc.ref, { invalidated: true });
+          writes++;
+        }
+      }
+      if (writes > 0) await batch.commit();
     }
-    if (writes > 0) await batch.commit();
 
     let code = newStampCode();
     while ((await d.collection("stampTokens").doc(tokenDocId(bId, code)).get()).exists) {
       code = newStampCode();
     }
+    const docId = tokenDocId(bId, code);
     const token: StampToken = {
       code,
       businessId: bId,
       expiresAt: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
       used: false,
     };
-    await d.collection("stampTokens").doc(tokenDocId(bId, code)).set(token);
+    const batch = d.batch();
+    batch.set(d.collection("stampTokens").doc(docId), token);
+    batch.set(activeRef, { docId, updatedAt: new Date().toISOString() });
+    await batch.commit();
     return token;
   }
   async getToken(businessId: string, code: string): Promise<StampToken | null> {
@@ -459,7 +517,7 @@ class FirestoreStore implements Store {
           return "This request has expired — ask the customer to scan again.";
         }
         const cardRef = d.collection("stampCards").doc(cardIdFor(bId, v.customerId));
-        const card = await stampInTx(tx, d, cardRef, bId, v.customerId, max, now, false);
+        const card = await stampInTx(tx, d, cardRef, bId, v.customerId, max, now, false, { skipCooldown: true });
         if (typeof card === "string") return card;
         tx.update(ref, { status: "approved" });
         return card;
@@ -534,9 +592,16 @@ class FirestoreStore implements Store {
     const customer = cSnap.exists ? ({ id: cSnap.id, ...cSnap.data() } as Customer) : null;
 
     // Try the bonus first so the stored review records whether it actually
-    // landed. A cooldown/full-card failure must not burn the 7-day allowance.
+    // landed. Skip stamp cooldown because review bonuses have their own 7-day
+    // window, so a customer reviewing right after scanning still gets the bonus.
     let bonus: StampCard | string | null = null;
-    if (rating >= 4 && input.grantBonus !== false) bonus = await this.addStamp(bId, input.customerId);
+    if (rating >= 4 && input.grantBonus !== false) {
+      bonus = await this.addStamp(bId, input.customerId, {
+        skipCooldown: true,
+        maxStamps: business?.loyaltyRule.requiredStamps,
+      });
+    }
+    const bonusGranted = bonus !== null && typeof bonus === "object";
 
     const review = clean({
       businessId: bId,
@@ -546,7 +611,7 @@ class FirestoreStore implements Store {
       rating,
       comment: input.comment || undefined,
       autoReply: autoFeedback(business?.name ?? "us", rating),
-      bonusGranted: typeof bonus === "object" ? true : undefined,
+      bonusGranted,
       createdAt: new Date().toISOString(),
     }) as Omit<Review, "id">;
     const ref = await d.collection("reviews").add(review);
@@ -561,27 +626,29 @@ class FirestoreStore implements Store {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Review)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async getLastReviewFor(businessId: string, customerId: string): Promise<Review | null> {
+    const bId = businessKey(businessId);
     const snap = await dataDb()
       .collection("reviews")
-      .where("businessId", "==", businessKey(businessId))
       .where("customerId", "==", customerId)
-      .limit(50)
+      .limit(100)
       .get();
     if (snap.empty) return null;
-    const reviews = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Review));
+    const reviews = snap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() } as Review))
+      .filter((r) => businessKey(r.businessId) === bId);
     reviews.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return reviews[0] ?? null;
   }
   async countRecentBonuses(businessId: string, customerId: string, sinceISO: string): Promise<number> {
+    const bId = businessKey(businessId);
     const snap = await dataDb()
       .collection("reviews")
-      .where("businessId", "==", businessKey(businessId))
       .where("customerId", "==", customerId)
       .limit(100)
       .get();
     return snap.docs.filter((doc) => {
       const r = doc.data() as Review;
-      return (r.bonusGranted ?? r.rating >= 4) && r.createdAt >= sinceISO;
+      return businessKey(r.businessId) === bId && (r.bonusGranted ?? r.rating >= 4) && r.createdAt >= sinceISO;
     }).length;
   }
 }
