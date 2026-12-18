@@ -3,6 +3,7 @@ import { getStore } from "@/lib/server/select";
 import { requireOwner } from "@/lib/server/store-firestore";
 import { serverError, jsonNoStore } from "@/lib/server/http";
 import { getBillingRecord, type SubscriptionStatus } from "@/lib/server/billing-store";
+import { billingEnforced } from "@/lib/server/billing-guard";
 import type { BillingPeriod, PlanId } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +13,11 @@ export interface BillingStatusItem {
   planId: PlanId | null;
   period: BillingPeriod | null;
   status: SubscriptionStatus | "none";
+  cancelAtPeriodEnd: boolean;
   currentEnd: string | null;
 }
 
-export type BillingStatusResponse = { subscriptions: BillingStatusItem[] };
+export type BillingStatusResponse = { enforced: boolean; subscriptions: BillingStatusItem[] };
 
 export async function GET(req: Request) {
   try {
@@ -35,11 +37,12 @@ export async function GET(req: Request) {
           planId: record?.planId ?? null,
           period: record?.period ?? null,
           status: record?.status ?? "none",
+          cancelAtPeriodEnd: Boolean(record?.cancelAtPeriodEnd),
           currentEnd: record?.currentEnd ?? null,
         };
       })
     );
-    return jsonNoStore({ subscriptions } satisfies BillingStatusResponse);
+    return jsonNoStore({ enforced: billingEnforced(), subscriptions } satisfies BillingStatusResponse);
   } catch (e) {
     return serverError("billing:status", e);
   }

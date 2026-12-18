@@ -13,11 +13,14 @@ export default function SiteHeader() {
         </Link>
 
         <nav aria-label="Main" className="hidden items-center gap-6 text-sm text-neutral-400 md:flex">
-          <Link href="/about" className="transition hover:text-[#f0d98c]">
-            About
+          <Link href="/loyal-card-india" className="transition hover:text-[#f0d98c]">
+            Loyal Card India
           </Link>
           <Link href="/pricing" className="transition hover:text-[#f0d98c]">
             Pricing
+          </Link>
+          <Link href="/about" className="transition hover:text-[#f0d98c]">
+            About
           </Link>
           <Link href="/contact" className="transition hover:text-[#f0d98c]">
             Contact

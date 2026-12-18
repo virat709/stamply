@@ -28,7 +28,6 @@ vi.mock("@firebase/auth", () => ({
 vi.mock("@/lib/firebase", () => ({
   auth: authState,
   isFirebaseConfigured: true,
-  isDemoMode: false,
 }));
 
 vi.mock("@/lib/db", () => ({

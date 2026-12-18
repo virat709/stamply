@@ -3,11 +3,11 @@ import Link from "next/link";
 import JsonLd from "@/components/site/JsonLd";
 import PricingCards from "@/components/site/PricingCards";
 import { pageMetadata, pageSchema } from "@/lib/seo";
-import { BILLING_PERIODS, PERIOD_LABELS, PLANS, formatINR } from "@/lib/plans";
+import { BILLING_PERIODS, PERIOD_LABELS, PLANS, TRIAL_DAYS, formatINR } from "@/lib/plans";
 import { SITE_CONTACT_EMAIL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const description =
-  "Loyalkard pricing for cafés, restaurants and retail. Start with a 14-day free trial, then choose a 6-month or yearly plan from ₹4,999 — per location, never per customer or stamp.";
+  "Loyalkard digital loyal card pricing in India for cafés, restaurants and retail. Start with a 14-day free trial with autopay, then choose a 6-month (₹4,999) or yearly (₹8,999) plan — never per customer or stamp.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/pricing",
@@ -22,18 +22,22 @@ const included = [
   "Reward redemption with a one-tap QR",
   "Reviews and private feedback",
   "Customer and visit analytics",
-  "Table reservations",
+  "Quick manual stamp lookup",
   "CSV exports for win-back campaigns",
 ];
 
 const faqs = [
   {
     q: "How does Loyalkard pricing work?",
-    a: "Loyalkard is priced per business location, billed every 6 months or yearly. The free demo needs no signup. Paid plans start at ₹4,999 for 6 months or ₹8,999 per year for one location, with a 14-day free trial.",
+    a: `Loyalkard is built for single-owner businesses, billed every 6 months (${formatINR(PLANS[0].prices["6m"])}) or yearly (${formatINR(PLANS[0].prices["12m"])}). Every subscription starts with a ${TRIAL_DAYS}-day free trial with autopay activation.`,
   },
   {
-    q: "Is there a free trial?",
-    a: "Yes. Every paid plan starts with a 14-day free trial. You choose your plan and duration at signup, and Razorpay only begins billing after the trial ends. Cancel before then and you are not charged.",
+    q: "How does the 14-day free trial and autopay work?",
+    a: `When you subscribe, you authorize autopay (UPI Autopay, card, or eMandate) in Razorpay Checkout and get full access for ${TRIAL_DAYS} days immediately. Billing begins automatically after day ${TRIAL_DAYS}. Cancel before then and you are not charged.`,
+  },
+  {
+    q: "Which payment methods are supported?",
+    a: "Razorpay Subscriptions support UPI Autopay, debit/credit cards, and bank eMandate. Both 6-month and yearly plans are priced under ₹15,000 so UPI Autopay works smoothly.",
   },
   {
     q: "Do customers pay anything?",
@@ -41,11 +45,11 @@ const faqs = [
   },
   {
     q: "Do you charge per customer or per stamp?",
-    a: "No. Plans are based on the business locations you run, not on the number of customers or stamps.",
+    a: "No. Your subscription covers unlimited customers and stamps for your business.",
   },
   {
     q: "Can I cancel or change plans?",
-    a: "Yes. Cancel anytime from your Razorpay subscription — access continues until the end of the period you paid for. To change plans or add locations, contact us before your next billing date.",
+    a: "Yes. Cancel anytime from your Razorpay subscription — access continues until the end of the active trial or paid billing period.",
   },
 ];
 
@@ -58,26 +62,17 @@ const pricingJsonLd = {
       name: SITE_NAME,
       description,
       brand: { "@type": "Brand", name: SITE_NAME },
-      offers: [
-        {
+      offers: PLANS.flatMap((plan) =>
+        BILLING_PERIODS.map((period) => ({
           "@type": "Offer",
-          name: "Free demo",
-          price: "0",
+          name: `${plan.name} — ${PERIOD_LABELS[period]} (14-day free trial)`,
+          price: String(plan.prices[period]),
           priceCurrency: "INR",
           availability: "https://schema.org/InStock",
-          url: `${SITE_URL}/b/demo-cafe`,
-        },
-        ...PLANS.flatMap((plan) =>
-          BILLING_PERIODS.map((period) => ({
-            "@type": "Offer",
-            name: `${plan.name} — ${PERIOD_LABELS[period]}`,
-            price: String(plan.prices[period]),
-            priceCurrency: "INR",
-            availability: "https://schema.org/InStock",
-            url: `${SITE_URL}/pricing`,
-          }))
-        ),
-      ],
+          eligibleRegion: "IN",
+          url: `${SITE_URL}/pricing`,
+        }))
+      ),
     },
     {
       "@type": "FAQPage",
@@ -113,11 +108,11 @@ export default function PricingPage() {
             className="mt-4 text-4xl font-black tracking-tight sm:text-5xl"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Simple pricing for every counter
+            Simple pricing for your counter
           </h1>
           <p className="mt-5 text-lg leading-relaxed text-neutral-400">
-            Start with a 14-day free trial, then choose 6 months or yearly from {formatINR(PLANS[0].prices["6m"])}.
-            Priced per location — never per customer or per stamp.
+            Start with a {TRIAL_DAYS}-day free trial with autopay, then pay {formatINR(PLANS[0].prices["6m"])} for 6
+            months or {formatINR(PLANS[0].prices["12m"])} yearly — never per customer or per stamp.
           </p>
         </div>
 
@@ -125,11 +120,11 @@ export default function PricingPage() {
 
         <div className="mt-14 grid gap-8 rounded-[28px] border border-white/10 bg-white/[0.03] p-7 md:grid-cols-[1fr_1.4fr] md:p-10">
           <div>
-            <p className="text-[10px] uppercase tracking-[0.35em] text-[#d4af37]">Every plan</p>
+            <p className="text-[10px] uppercase tracking-[0.35em] text-[#d4af37]">Included</p>
             <h2 className="mt-3 text-2xl font-bold text-neutral-100">Everything you need to run loyalty</h2>
             <p className="mt-3 text-sm leading-6 text-neutral-400">
-              The core Loyalkard experience is the same: one scan to join, staff-verified stamps, a reward QR and a
-              dashboard that shows what is happening.
+              One scan to join, staff-verified stamps, a reward claim flow and a dashboard that shows what is
+              happening.
             </p>
           </div>
           <ul className="grid gap-2.5 text-sm text-neutral-400 sm:grid-cols-2">
@@ -155,14 +150,14 @@ export default function PricingPage() {
         </div>
 
         <div className="mt-14 rounded-[28px] border border-[#d4af37]/25 bg-[#d4af37]/[0.06] px-6 py-10 text-center">
-          <h2 className="text-2xl font-bold text-neutral-100">Not sure which plan fits?</h2>
+          <h2 className="text-2xl font-bold text-neutral-100">Ready to launch at your counter?</h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-neutral-400">
-            Tell us how many locations you run and how your counter works today. We will recommend the simplest
-            setup and send a clear quote.
+            Create your owner account, activate your {TRIAL_DAYS}-day free trial with autopay, and start issuing
+            digital stamp cards in minutes.
           </p>
           <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link href="/contact" className="btn-gold rounded-full px-6 py-3 text-sm font-bold">
-              Book a demo
+            <Link href="/login" className="btn-gold rounded-full px-6 py-3 text-sm font-bold">
+              Create owner account
             </Link>
             <a
               href={`mailto:${SITE_CONTACT_EMAIL}`}

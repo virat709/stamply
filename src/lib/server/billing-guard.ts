@@ -1,15 +1,18 @@
 import { getBillingRecord } from "./billing-store";
 
-/** Optional hard paywall. Off by default so existing cafés are not locked out
- *  when billing ships; set BILLING_ENFORCE=1 to require an active subscription
- *  for console actions. The public demo is always exempt. */
+/** Require an active subscription (including an autopay-authenticated 14-day
+ *  trial) for console and customer actions. Set BILLING_ENFORCE=0 only to
+ *  disable enforcement explicitly. */
 export function billingEnforced(): boolean {
-  return process.env.BILLING_ENFORCE === "1";
+  return process.env.BILLING_ENFORCE !== "0";
 }
 
 export async function billingAllows(businessId: string): Promise<boolean> {
   if (!billingEnforced()) return true;
-  if (businessId === "demo-cafe") return true;
   const record = await getBillingRecord(businessId);
-  return record?.status === "active";
+  if (record?.status !== "active") return false;
+  if (record.cancelAtPeriodEnd && record.currentEnd && +new Date(record.currentEnd) <= Date.now()) {
+    return false;
+  }
+  return true;
 }

@@ -13,9 +13,10 @@ const columns = [
     title: "Product",
     links: [
       { label: "Home", href: "/" },
+      { label: "Loyal Card India", href: "/loyal-card-india" },
+      { label: "Café Loyalty Card", href: "/cafe-loyalty-card-india" },
+      { label: "Restaurant Loyalty Card", href: "/restaurant-loyalty-card-india" },
       { label: "Pricing", href: "/pricing" },
-      { label: "Customer demo", href: "/b/demo-cafe" },
-      { label: "Owner console", href: "/dashboard/demo-cafe" },
       { label: "Business sign in", href: "/login" },
     ],
   },

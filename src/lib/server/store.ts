@@ -25,6 +25,7 @@ import type {
 export const STAMP_COOLDOWN_MS = 3_000;
 export const COOLDOWN_MSG = "Stamp already added recently. Please wait a few seconds before adding another.";
 export const CARD_FULL_MSG = "Reward already unlocked — redeem it first!";
+export const OFFER_EXPIRED_MSG = "This loyalty offer has expired.";
 export const VERIFICATION_TTL_MS = 5 * 60_000;
 export const TOKEN_TTL_MS = 5 * 60_000;
 
@@ -51,13 +52,61 @@ export function tokenDocId(businessId: string, code: string): string {
   return `${(code ?? "").trim().toUpperCase()}_${businessKey(businessId)}`;
 }
 
-/** Deterministic customer id derived from the normalised phone number. Two
- *  concurrent joins for the same number therefore resolve to the same
- *  document instead of creating duplicates. */
-export function customerIdForPhone(phone: string): string {
+/** Canonical digit string for matching Indian 10-digit, 0-prefixed, and
+ *  +91-prefixed numbers identically while keeping other international formats
+ *  distinct. */
+export function canonicalPhoneDigits(phone?: string): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  return digits;
+}
+
+/** Known equivalent representations for looking up existing customer records. */
+export function phoneVariants(phone?: string): string[] {
   const normalized = normalizePhone(phone);
-  const digest = createHash("sha256").update(normalized).digest("hex");
+  const digits = (phone ?? "").replace(/\D/g, "");
+  const out = new Set<string>();
+  if (normalized) out.add(normalized);
+  if (digits.length >= 7) {
+    out.add(digits);
+    out.add(`+${digits}`);
+  }
+  if (digits.length === 10) {
+    out.add(`91${digits}`);
+    out.add(`+91${digits}`);
+    out.add(`0${digits}`);
+  } else if (digits.length === 11 && digits.startsWith("0")) {
+    const ten = digits.slice(1);
+    out.add(ten);
+    out.add(`91${ten}`);
+    out.add(`+91${ten}`);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    const ten = digits.slice(2);
+    out.add(ten);
+    out.add(`0${ten}`);
+  }
+  return [...out];
+}
+
+/** Deterministic customer id derived from the canonical phone digits. Two
+ *  concurrent joins (or +91 / 0 / 10-digit variants) therefore resolve to the
+ *  same document instead of creating duplicates. */
+export function customerIdForPhone(phone: string): string {
+  const canonical = canonicalPhoneDigits(phone) || normalizePhone(phone);
+  const digest = createHash("sha256").update(canonical).digest("hex");
   return `c_${digest.slice(0, 24)}`;
+}
+
+/** Whether a business loyalty rule's optional `expiresAt` date has passed.
+ *  Date-only strings (`YYYY-MM-DD`) remain valid until 23:59:59.999 UTC of that day. */
+export function ruleExpired(rule?: { expiresAt?: string | null } | null): boolean {
+  const raw = rule?.expiresAt?.trim();
+  if (!raw) return false;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.999Z` : raw;
+  const ms = +new Date(iso);
+  return Number.isFinite(ms) && ms < Date.now();
 }
 
 /** decodeURIComponent that never throws on a malformed route param. */
@@ -105,7 +154,6 @@ export interface Store {
   listBusinesses(): Promise<Business[]>;
   listBusinessesByOwner(ownerId: string): Promise<Business[]>;
   createBusiness(ownerId: string, name: string): Promise<Business>;
-  seedDemo(): Promise<void>;
   saveBusiness(b: Business, ownerId: string): Promise<void>;
   // customers (server-only, never exposed to clients)
   findCustomerByPhone(phone: string): Promise<Customer | null>;

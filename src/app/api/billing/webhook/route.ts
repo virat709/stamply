@@ -43,7 +43,18 @@ export async function POST(req: Request) {
       return jsonNoStore({ received: true });
     }
 
-    const currentEnd = unixToISO(entity.current_end) ?? unixToISO(entity.end_at);
+    const existing = await getBillingRecord(businessId);
+    // Validate record match and state transition BEFORE claiming the dedupe key
+    // so an unhandled/out-of-order delivery never poisons future retries.
+    const matches = existing?.subscriptionId === entity.id || existing?.subscriptionId === "pending";
+    if (!existing || !matches) return jsonNoStore({ received: true });
+    if (!canTransition(existing.status, nextStatus)) return jsonNoStore({ received: true });
+
+    const currentEnd =
+      unixToISO(entity.current_end) ??
+      unixToISO(entity.end_at) ??
+      unixToISO(entity.charge_at) ??
+      unixToISO(entity.start_at);
     const claimed = await claimWebhookEvent(
       dedupeKey({
         eventIdHeader: req.headers.get("x-razorpay-event-id"),
@@ -55,16 +66,11 @@ export async function POST(req: Request) {
     );
     if (!claimed) return jsonNoStore({ received: true });
 
-    const existing = await getBillingRecord(businessId);
-    // Never let a webhook for an unknown subscription overwrite a real record.
-    const matches = existing?.subscriptionId === entity.id || existing?.subscriptionId === "pending";
-    if (!existing || !matches) return jsonNoStore({ received: true });
-    if (!canTransition(existing.status, nextStatus)) return jsonNoStore({ received: true });
-
     await saveBillingRecord({
       ...existing,
       subscriptionId: entity.id,
       status: nextStatus,
+      cancelAtPeriodEnd: nextStatus === "cancelled" || nextStatus === "expired" ? false : existing.cancelAtPeriodEnd,
       planId: (typeof notes.planId === "string" ? notes.planId : existing.planId) as PlanId,
       period: (typeof notes.period === "string" ? notes.period : existing.period) as BillingPeriod,
       currentEnd: currentEnd ?? existing.currentEnd,

@@ -13,14 +13,16 @@ export interface PlanRef {
   createdAt: string;
 }
 
-export type SubscriptionStatus = "pending" | "created" | "active" | "cancelled" | "expired";
+export type SubscriptionStatus = "pending" | "created" | "active" | "paused" | "cancelled" | "expired";
 
 export interface BillingRecord {
   businessId: string;
   planId: PlanId;
   period: BillingPeriod;
   subscriptionId: string;
+  paymentId?: string;
   status: SubscriptionStatus;
+  cancelAtPeriodEnd?: boolean;
   currentEnd?: string;
   updatedAt: string;
 }
@@ -90,6 +92,16 @@ export async function getBillingRecord(businessId: string): Promise<BillingRecor
     return snap.exists ? (snap.data() as BillingRecord) : null;
   }
   return (await readFileState()).subscriptions[businessId] ?? null;
+}
+
+export async function deleteBillingRecord(businessId: string): Promise<void> {
+  if (hasFirestore()) {
+    await dataDb().collection("billingSubscriptions").doc(businessId).delete();
+    return;
+  }
+  const state = await readFileState();
+  delete state.subscriptions[businessId];
+  await writeFileState(state);
 }
 
 /** Returns false when the event was already handled. The raw key contains

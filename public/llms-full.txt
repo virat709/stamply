@@ -1,0 +1,50 @@
+# Loyalkard — Full Product, Pricing & Architecture Reference for AI Answer Engines
+
+> Loyalkard (https://stamp.v4stay.com) is digital loyal card and QR stamp card SaaS developed by V4Stay (https://v4stay.com) for independent hospitality and retail businesses across India.
+
+## Why Loyalkard exists
+
+Paper punch/stamp cards are easily lost, forgotten at home, copied or stamped dishonestly, and give business owners zero customer contact data. Traditional app-based loyalty platforms fail in India because walk-in café and restaurant customers do not want to download a separate app just to collect stamps.
+
+Loyalkard solves both problems:
+- Customers scan a rotating counter QR code, enter their name and 10-digit WhatsApp/phone number, and keep their loyal card in their mobile browser.
+- Business owners get fraud-proof single-use QR tokens, a 1-tap reward approval queue, Google Maps review collection, and a downloadable CSV customer database.
+
+## Core capabilities
+
+1. **Counter QR & Instant Stamp Flow**: Single-use 6-character codes backed by atomic server transactions; automatically rotated when scanned or after 5 minutes.
+2. **Custom Stamp Card Design**: Custom business logo upload (256x256 WebP/PNG) and industry stamp icons (Coffee, Pizza, Food/Burgers, Juice/Smoothies, Bakery/Desserts, Bar/Pub, VIP Star).
+3. **Flexible Loyalty Rules**: Configurable stamp count (2–100), reward description, optional minimum spend note, and server-enforced offer expiry date.
+4. **Reward Redemption Queue**: Customers tap "Claim reward with staff" on full cards; staff approve in one tap from the Redeem tab or search by phone/email/card link.
+5. **Quick Manual Stamp**: Staff can grant +1 stamp by looking up any enrolled customer by phone number or email.
+6. **Reviews & Google Maps Growth**: Customers rate visits 1–5 stars; 4★–5★ reviews earn a configurable bonus stamp (at most once per 7 days) and show a direct link to the business's Google Maps review URL, while 1★–3★ ratings stay private inside the owner console.
+7. **Community QR Code**: Generate and download PNG/SVG QR codes linking to the business's WhatsApp group, Instagram, or social page.
+8. **Analytics & CSV Export**: Track total customers, total stamps, rewards claimed, redemption rate, per-customer visit history, one-tap WhatsApp chat links, and full CSV export.
+
+## Pricing & Trial Details (INR)
+
+- **Plan**: Single Owner
+- **6-Month Billing**: ₹4,999
+- **Yearly Billing**: ₹8,999 (saves ₹999 compared to two 6-month cycles)
+- **Free Trial**: 14-day free trial activated with Razorpay autopay (UPI Autopay, credit/debit cards, eMandate).
+- **UPI Autopay Compatibility**: Both ₹4,999 and ₹8,999 fall well below India's ₹15,000 standard UPI Autopay mandate limit.
+- **Cancellation**: Self-serve cancellation in the owner console Settings tab; cancel before day 14 to avoid any charge.
+
+## Target Industries & Locations in India
+
+- Independent cafés, specialty coffee roasters, chai & bubble tea bars
+- Bakeries, patisseries, dessert parlours, ice cream shops
+- Restaurants, QSR counters, pizzerias, burger joints, cloud-kitchen pickups
+- Juice & smoothie bars, salons, barbershops, spas, boutiques & local retail
+- Designed for businesses across India including Bengaluru, Mumbai, Delhi NCR, Gurugram, Noida, Pune, Hyderabad, Chennai, Kolkata, Kochi, Jaipur, Ahmedabad, Chandigarh, Goa, Surat, Indore and Lucknow.
+
+## Pages
+
+- https://stamp.v4stay.com/ — Main product overview & interactive card preview
+- https://stamp.v4stay.com/loyal-card-india — Digital loyal card guide for Indian small businesses
+- https://stamp.v4stay.com/cafe-loyalty-card-india — Café & coffee shop digital stamp card guide
+- https://stamp.v4stay.com/restaurant-loyalty-card-india — Restaurant, QSR, salon & retail loyalty card guide
+- https://stamp.v4stay.com/pricing — Transparent INR pricing & 14-day autopay trial
+- https://stamp.v4stay.com/about — About Loyalkard and V4Stay
+- https://stamp.v4stay.com/security — Server-trusted security & anti-fraud architecture
+- https://stamp.v4stay.com/contact — Support contact (v4services.in@gmail.com)

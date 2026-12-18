@@ -21,6 +21,24 @@ describe("subscription status transitions", () => {
     expect(canTransition("expired", "active")).toBe(false);
   });
 
+  it("does not let a late created or pending event downgrade an active subscription", () => {
+    expect(canTransition("active", "created")).toBe(false);
+    expect(canTransition("active", "pending")).toBe(false);
+  });
+
+  it("activates trial access when autopay is authenticated", () => {
+    expect(STATUS_BY_EVENT["subscription.authenticated"]).toBe("active");
+    expect(STATUS_BY_EVENT["subscription.activated"]).toBe("active");
+  });
+
+  it("allows paused/halted subscriptions to recover to active via resumed or charged", () => {
+    expect(STATUS_BY_EVENT["subscription.paused"]).toBe("paused");
+    expect(STATUS_BY_EVENT["subscription.halted"]).toBe("paused");
+    expect(canTransition("paused", "active")).toBe(true);
+    expect(canTransition("paused", "cancelled")).toBe(true);
+    expect(canTransition("paused", "created")).toBe(false);
+  });
+
   it("does not replay creation or duplicate cancelled events", () => {
     expect(canTransition("created", "created")).toBe(false);
     expect(canTransition("cancelled", "cancelled")).toBe(false);

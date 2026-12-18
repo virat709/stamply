@@ -8,6 +8,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { QrDownloadButtons } from "@/components/QrDownloadButtons";
 import BillingBanner from "@/components/BillingBanner";
+import { BILLING_PERIODS, PERIOD_LABELS, PLANS, TRIAL_DAYS, formatINR, type BillingPeriod } from "@/lib/plans";
+import { getOwnerIdToken, startTrialCheckout } from "@/lib/razorpay-checkout";
 import { escapeCsvField } from "@/lib/csv";
 import {
   getBusiness, saveBusiness, addStamp, addStampByContact, redeemReward,
@@ -66,6 +68,14 @@ export default function Dashboard() {
   const [stats, setStats] = useState<BusinessStats | null>(null);
   const [ownerUid, setOwnerUid] = useState<string | null>(null);
   const [pendingRedeemCount, setPendingRedeemCount] = useState(0);
+  const [billing, setBilling] = useState<{
+    checked: boolean;
+    enforced: boolean;
+    status: string;
+    period: string | null;
+    cancelAtPeriodEnd: boolean;
+    currentEnd: string | null;
+  }>({ checked: false, enforced: false, status: "none", period: null, cancelAtPeriodEnd: false, currentEnd: null });
 
   useEffect(() => {
     getBusiness(params.businessId)
@@ -84,30 +94,75 @@ export default function Dashboard() {
       setOwnerUid(owner);
       // The public API withholds ownerId unless the requester is the owner, so
       // anonymous/other-owner visitors must be checked against the owned list.
-      if (!business.hasOwner && !business.ownerId) return; // ownerless demo business
-      if (!owner) { setDenied(true); return; }
+      if (!owner || (!business.hasOwner && !business.ownerId)) { setDenied(true); return; }
+      let ownedMatch = false;
       if (business.ownerId) {
-        if (owner !== business.ownerId) setDenied(true);
-        return;
+        if (owner !== business.ownerId) { setDenied(true); return; }
+        ownedMatch = true;
+      } else {
+        try {
+          const owned = await getOwnerBusinesses(owner);
+          ownedMatch = owned.some((b) => b.id === business.id);
+          if (!ownedMatch) { setDenied(true); return; }
+        } catch {
+          setDenied(true);
+          return;
+        }
       }
+
+      if (!ownedMatch || !alive) return;
       try {
-        const owned = await getOwnerBusinesses(owner);
-        if (!owned.some((b) => b.id === business.id)) setDenied(true);
+        const token = await getOwnerIdToken();
+        if (!token || !alive) {
+          if (alive) setBilling((prev) => ({ ...prev, checked: true }));
+          return;
+        }
+        const res = await fetch("/api/billing/status", {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (!res.ok || !alive) {
+          if (alive) setBilling((prev) => ({ ...prev, checked: true }));
+          return;
+        }
+        const data = (await res.json()) as {
+          enforced?: boolean;
+          subscriptions: Array<{
+            businessId: string;
+            status: string;
+            period: string | null;
+            cancelAtPeriodEnd?: boolean;
+            currentEnd: string | null;
+          }>;
+        };
+        const sub = data.subscriptions.find((s) => s.businessId === business.id);
+        if (alive) {
+          setBilling({
+            checked: true,
+            enforced: Boolean(data.enforced),
+            status: sub?.status ?? "none",
+            period: sub?.period ?? null,
+            cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
+            currentEnd: sub?.currentEnd ?? null,
+          });
+        }
       } catch {
-        setDenied(true);
+        if (alive) setBilling((prev) => ({ ...prev, checked: true }));
       }
     })();
     return () => { alive = false; };
   }, [business]);
 
-  useEffect(() => {
-    if (tab === "overview") {
-      getBusinessStats(params.businessId).then(setStats).catch(() => setStats(null));
-    }
-  }, [tab, params.businessId]);
+  const billingLocked = billing.checked && billing.enforced && billing.status !== "active";
 
   useEffect(() => {
-    if (!business) return;
+    if (tab === "overview" && billing.checked && !billingLocked) {
+      getBusinessStats(params.businessId).then(setStats).catch(() => setStats(null));
+    }
+  }, [tab, params.businessId, billing.checked, billingLocked]);
+
+  useEffect(() => {
+    if (!business || !billing.checked || billingLocked) return;
     let alive = true;
     const refreshBadge = () => {
       if (document.visibilityState === "hidden") return;
@@ -118,7 +173,7 @@ export default function Dashboard() {
     refreshBadge();
     const t = setInterval(refreshBadge, 4_000);
     return () => { alive = false; clearInterval(t); };
-  }, [business]);
+  }, [business, billing.checked, billingLocked]);
 
   // ── error states ──
   if (notFound) return (
@@ -143,7 +198,7 @@ export default function Dashboard() {
       </div>
     </main>
   );
-  if (!business) return <main className="p-8 text-center text-neutral-400">Loading your console…</main>;
+  if (!business || !billing.checked) return <main className="p-8 text-center text-neutral-400">Loading your console…</main>;
 
   return (
     // pb-20 leaves room for the fixed bottom nav bar
@@ -167,69 +222,198 @@ export default function Dashboard() {
 
       {/* ── page content ── */}
       <div className="flex-1 px-4 pt-4 max-w-lg mx-auto w-full">
-        <BillingBanner businessId={params.businessId} />
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-          >
-            {tab === "home" && <HomeTab business={business} onSaved={setBusiness} />}
-            {tab === "redeem" && (
-              <RedeemPanel
-                business={business}
-                onCountChange={setPendingRedeemCount}
-              />
-            )}
-            {tab === "overview" && (
-              <Overview
-                stats={stats}
-                business={business}
-                onRefreshStats={() => {
-                  getBusinessStats(params.businessId).then(setStats).catch(() => {});
-                }}
-              />
-            )}
-            {tab === "settings" && (
-              <section className="space-y-5 pt-2">
-                <RulesForm business={business} onSaved={setBusiness} />
-                <ProfileForm business={business} onSaved={setBusiness} />
-                <ManualStamp businessId={params.businessId} />
-                <ReviewsPanel businessId={params.businessId} />
-              </section>
-            )}
-          </motion.div>
-        </AnimatePresence>
+        {billingLocked ? (
+          <TrialActivationGate
+            businessId={business.id}
+            businessName={business.name}
+            currentStatus={billing.status}
+            onActivated={(currentEnd) =>
+              setBilling((prev) => ({
+                ...prev,
+                checked: true,
+                enforced: true,
+                status: "active",
+                cancelAtPeriodEnd: false,
+                currentEnd,
+              }))
+            }
+          />
+        ) : (
+          <>
+            <BillingBanner businessId={params.businessId} />
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={tab}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+              >
+                {tab === "home" && <HomeTab business={business} onSaved={setBusiness} />}
+                {tab === "redeem" && (
+                  <RedeemPanel
+                    business={business}
+                    onCountChange={setPendingRedeemCount}
+                  />
+                )}
+                {tab === "overview" && (
+                  <Overview
+                    stats={stats}
+                    business={business}
+                    onRefreshStats={() => {
+                      getBusinessStats(params.businessId).then(setStats).catch(() => {});
+                    }}
+                  />
+                )}
+                {tab === "settings" && (
+                  <section className="space-y-5 pt-2">
+                    <RulesForm business={business} onSaved={setBusiness} />
+                    <ProfileForm business={business} onSaved={setBusiness} />
+                    <ManualStamp businessId={params.businessId} />
+                    <ReviewsPanel businessId={params.businessId} />
+                    <SubscriptionPanel
+                      businessId={params.businessId}
+                      billing={billing}
+                      onUpdated={(next) => setBilling((prev) => ({ ...prev, ...next }))}
+                    />
+                  </section>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </>
+        )}
       </div>
 
       {/* ── bottom navigation bar ── */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 flex
-                      bg-[#111019]/95 backdrop-blur border-t border-white/[0.08]
-                      safe-bottom">
-        {NAV.map(({ t, label, emoji }) => (
+      {!billingLocked && (
+        <nav className="fixed bottom-0 inset-x-0 z-40 flex
+                        bg-[#111019]/95 backdrop-blur border-t border-white/[0.08]
+                        safe-bottom">
+          {NAV.map(({ t, label, emoji }) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-3
+                          text-[10px] font-semibold tracking-wide transition-colors
+                          active:scale-95 ${tab === t ? "text-[#d4af37]" : "text-neutral-400"}`}
+            >
+              <span className="relative text-xl leading-none">
+                {emoji}
+                {t === "redeem" && pendingRedeemCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-black text-[10px] font-extrabold grid place-items-center">
+                    {pendingRedeemCount}
+                  </span>
+                )}
+              </span>
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
+    </main>
+  );
+}
+
+function TrialActivationGate({
+  businessId,
+  businessName,
+  currentStatus,
+  onActivated,
+}: {
+  businessId: string;
+  businessName: string;
+  currentStatus: string;
+  onActivated: (currentEnd: string | null) => void;
+}) {
+  const [period, setPeriod] = useState<BillingPeriod>("12m");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const plan = PLANS[0];
+  const savings = formatINR(plan.prices["6m"] * 2 - plan.prices["12m"]);
+
+  async function activate() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await startTrialCheckout({
+        plan,
+        period,
+        businessId,
+        onVerified: ({ currentEnd }) => {
+          onActivated(currentEnd);
+        },
+        onPendingActivation: (msg) => setMessage(msg),
+        onError: (msg) => setMessage(msg),
+      });
+    } catch {
+      setMessage("Could not start checkout. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="lux-card glow-frame rounded-[28px] p-6 mt-4 text-center">
+      <p className="text-[10px] uppercase tracking-[0.35em] text-[#d4af37]">
+        {currentStatus === "paused"
+          ? "Subscription paused"
+          : currentStatus === "cancelled" || currentStatus === "expired"
+            ? "Subscription inactive"
+            : `${TRIAL_DAYS}-day free trial`}
+      </p>
+      <h2 className="mt-2 text-2xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
+        Activate {businessName}
+      </h2>
+      <p className="mt-2 text-sm text-neutral-400">
+        {currentStatus === "paused"
+          ? "Your autopay mandate was paused or a renewal failed. Update your payment method in Razorpay or start a new subscription below."
+          : `Authorize Razorpay autopay to unlock your owner console with a ${TRIAL_DAYS}-day free trial. You are not charged until day ${TRIAL_DAYS + 1}, and you can cancel anytime.`}
+      </p>
+
+      <div className="mt-6 inline-flex rounded-full border border-white/15 bg-white/5 p-1" role="group" aria-label="Billing period">
+        {BILLING_PERIODS.map((option) => (
           <button
-            key={t}
+            key={option}
             type="button"
-            onClick={() => setTab(t)}
-            className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-3
-                        text-[10px] font-semibold tracking-wide transition-colors
-                        active:scale-95 ${tab === t ? "text-[#d4af37]" : "text-neutral-400"}`}
+            onClick={() => setPeriod(option)}
+            aria-pressed={period === option}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              period === option ? "btn-gold" : "text-neutral-400 hover:text-neutral-100"
+            }`}
           >
-            <span className="relative text-xl leading-none">
-              {emoji}
-              {t === "redeem" && pendingRedeemCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-black text-[10px] font-extrabold grid place-items-center">
-                  {pendingRedeemCount}
-                </span>
-              )}
-            </span>
-            {label}
+            {PERIOD_LABELS[option]}
+            {option === "12m" && <span className="ml-1.5 text-[11px]">Save {savings}</span>}
           </button>
         ))}
-      </nav>
-    </main>
+      </div>
+
+      <p className="mt-5 text-3xl font-black text-neutral-100">{formatINR(plan.prices[period])}</p>
+      <p className="mt-1 text-xs text-neutral-400">
+        billed {PERIOD_LABELS[period].toLowerCase()} after {TRIAL_DAYS}-day trial · UPI Autopay, card or eMandate
+      </p>
+
+      <button
+        type="button"
+        onClick={activate}
+        disabled={busy}
+        className="btn-gold mt-6 w-full rounded-full px-5 py-3.5 text-sm font-bold transition disabled:opacity-60"
+      >
+        {busy ? "Starting checkout…" : `Start ${TRIAL_DAYS}-day free trial`}
+      </button>
+
+      {message && (
+        <p role="status" className="mt-4 rounded-xl border border-[#d4af37]/25 bg-[#d4af37]/[0.08] px-4 py-3 text-xs text-neutral-200">
+          {message}
+        </p>
+      )}
+
+      <p className="mt-4 text-xs text-neutral-400">
+        <Link href="/pricing" className="text-[#d4af37] underline underline-offset-2">
+          View full plan details
+        </Link>
+      </p>
+    </div>
   );
 }
 
@@ -1164,7 +1348,7 @@ function RulesForm({ business, onSaved }: { business: Business; onSaved: (b: Bus
         <input type="date" {...register("expiresAt")} className={`${inputCls} mt-1`} />
       </label>
       <label className="block text-sm text-neutral-300">
-        Minimum spend (optional)
+        Minimum spend (optional · shown at counter)
         <input type="number" step="0.01" {...register("minSpend")} className={`${inputCls} mt-1`} />
       </label>
       {Object.values(errors)[0] && <p className="text-sm text-red-400">{String(Object.values(errors)[0]?.message ?? "")}</p>}
@@ -1535,6 +1719,130 @@ function ReviewsPanel({ businessId }: { businessId: string }) {
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+function SubscriptionPanel({
+  businessId,
+  billing,
+  onUpdated,
+}: {
+  businessId: string;
+  billing: { status: string; period: string | null; cancelAtPeriodEnd: boolean; currentEnd: string | null };
+  onUpdated: (next: { status: string; cancelAtPeriodEnd: boolean; currentEnd: string | null }) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
+
+  if (billing.status === "none") return null;
+
+  const periodLabel = billing.period === "6m" ? "6 months" : billing.period === "12m" ? "Yearly" : "Single Owner";
+  const dateLabel = billing.currentEnd ? new Date(billing.currentEnd).toLocaleDateString("en-IN") : null;
+
+  async function handleCancel() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const token = await getOwnerIdToken();
+      if (!token) {
+        setMsg({ text: "Sign in again to manage your subscription.", kind: "error" });
+        return;
+      }
+      const res = await fetch("/api/billing/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ businessId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: string;
+        cancelAtPeriodEnd?: boolean;
+        currentEnd?: string | null;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setMsg({ text: data.error ?? "Could not cancel subscription.", kind: "error" });
+        return;
+      }
+      onUpdated({
+        status: data.status ?? "cancelled",
+        cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+        currentEnd: data.currentEnd ?? billing.currentEnd,
+      });
+      setConfirming(false);
+      setMsg({
+        text: data.cancelAtPeriodEnd
+          ? "Auto-renewal cancelled. You keep access until the end of your current period."
+          : "Subscription cancelled. You will not be charged again.",
+        kind: "ok",
+      });
+    } catch {
+      setMsg({ text: "Could not cancel subscription. Try again.", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={cardCls + " space-y-3"}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold">Subscription &amp; autopay</h2>
+        <span className="rounded-full border border-[#d4af37]/30 bg-[#d4af37]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#f0d98c] capitalize">
+          {billing.cancelAtPeriodEnd ? "Cancelling" : billing.status}
+        </span>
+      </div>
+      <p className="text-xs text-neutral-400">
+        Plan: <span className="text-neutral-200 font-medium">{periodLabel}</span>
+        {dateLabel
+          ? billing.cancelAtPeriodEnd
+            ? ` · access ends ${dateLabel}`
+            : ` · next billing ${dateLabel}`
+          : ""}
+      </p>
+
+      {billing.status === "active" && !billing.cancelAtPeriodEnd && (
+        confirming ? (
+          <div className="rounded-xl border border-red-400/30 bg-red-400/10 p-3 space-y-2.5">
+            <p className="text-xs text-red-200">
+              Cancel Razorpay autopay? You will not be charged on the next renewal date.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCancel}
+                className="flex-1 rounded-full bg-red-500/90 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                {busy ? "Cancelling…" : "Confirm cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+                className="btn-ghost rounded-full px-4 py-2 text-xs font-semibold"
+              >
+                Keep plan
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-neutral-300 hover:border-red-400/40 hover:text-red-300 transition"
+          >
+            Cancel subscription
+          </button>
+        )
+      )}
+
+      {msg && (
+        <p className={`text-xs font-medium ${msg.kind === "error" ? "text-red-400" : "text-emerald-300"}`}>
+          {msg.text}
+        </p>
       )}
     </div>
   );

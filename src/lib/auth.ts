@@ -14,56 +14,17 @@ import {
   browserSessionPersistence,
   type User,
 } from "@firebase/auth";
-import { auth, isFirebaseConfigured, isDemoMode } from "@/lib/firebase";
+import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { createBusiness, getOwnerBusinesses } from "@/lib/db";
 import { firstBusinessPath } from "@/lib/businesses";
 import type { Business } from "@/lib/types";
 
-// One auth layer for both worlds:
-//  - Firebase configured  -> real accounts via Firebase Auth
-//  - demo (no keys)       -> accounts in localStorage (fine for demos, NOT production)
-
 const SESSION_KEY = "loyalkard_session";
-
-const DEMO_KEY = "loyalkard_demo_users_v1";
-
-interface DemoUser {
-  id: string;
-  email: string;
-  /** Legacy demo records stored the password in plain text; they are migrated
-   *  to a hash on the next successful sign-in. */
-  password?: string;
-  passwordHash?: string;
-}
-
-function demoUsers(): DemoUser[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(DEMO_KEY) ?? "[]");
-    return Array.isArray(parsed) ? (parsed as DemoUser[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Demo-only credential hash. This is not a substitute for Firebase Auth (the
- *  hash lives on the same device), but it keeps plain-text passwords out of
- *  localStorage. */
-async function hashDemoPassword(email: string, password: string): Promise<string> {
-  const data = new TextEncoder().encode(`${email}:${password}`);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-const DEMO_BLOCKED_ERROR = "Owner sign-in is not configured on this deployment. Add the Firebase environment variables.";
-
-function demoWrite(users: DemoUser[]) {
-  window.localStorage.setItem(DEMO_KEY, JSON.stringify(users));
-}
+const AUTH_CONFIG_ERROR = "Owner sign-in is not configured on this deployment. Add the Firebase environment variables.";
 
 // LocalStorage session so the dashboard can guard itself after reloads.
-// In Firebase mode the auth user is the source of truth; the session caches
-// their uid for the splash frames while auth restores.
+// Firebase Auth is the source of truth; the session caches their uid for the
+// splash frames while auth restores.
 function setSession(uid: string) {
   window.localStorage.setItem(SESSION_KEY, JSON.stringify({ uid, ts: Date.now() }));
 }
@@ -153,19 +114,7 @@ export async function currentOwner(): Promise<string | null> {
     cachedOwner = null;
     return null;
   }
-  if (!isDemoMode) return null;
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY) as string | null;
-    if (!raw) return null;
-    const { uid } = JSON.parse(raw) as { uid: string };
-    if (!demoUsers().some((u) => u.id === uid)) {
-      clearSession();
-      return null;
-    }
-    return uid;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export async function signOutOwner(): Promise<void> {
@@ -223,24 +172,12 @@ export async function signUpOwner(restaurantName: string, email: string, passwor
   const name = restaurantName.trim();
   if (!name) return { ok: false, error: "Enter your restaurant's name." };
   if (password.length < 8) return { ok: false, error: "Choose a password with at least 8 characters." };
+  if (!isFirebaseConfigured || !auth) return { ok: false, error: AUTH_CONFIG_ERROR };
   try {
-    let uid: string;
-    if (isFirebaseConfigured && auth) {
-      await applyPersistence(remember);
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      uid = cred.user.uid;
-      markSignedIn(uid);
-    } else {
-      if (!isDemoMode) return { ok: false, error: DEMO_BLOCKED_ERROR };
-      const users = demoUsers();
-      if (users.some((u) => u.email === email)) {
-        return { ok: false, error: "That email already has an account — sign in instead." };
-      }
-      uid = crypto.randomUUID();
-      users.push({ id: uid, email, passwordHash: await hashDemoPassword(email, password) });
-      demoWrite(users);
-      markSignedIn(uid);
-    }
+    await applyPersistence(remember);
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const uid = cred.user.uid;
+    markSignedIn(uid);
     // The account exists at this point. A business-creation failure must not
     // strand the user on "email already in use" — send them to onboarding.
     try {
@@ -322,30 +259,12 @@ export async function handleGoogleRedirectResult(): Promise<AuthResult | null> {
 
 export async function signInOwner(email: string, password: string, remember = true): Promise<AuthResult> {
   email = email.trim().toLowerCase();
+  if (!isFirebaseConfigured || !auth) return { ok: false, error: AUTH_CONFIG_ERROR };
   try {
-    if (isFirebaseConfigured && auth) {
-      await applyPersistence(remember);
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      markSignedIn(cred.user.uid);
-      return { ok: true, uid: cred.user.uid };
-    }
-    if (!isDemoMode) return { ok: false, error: DEMO_BLOCKED_ERROR };
-    const users = demoUsers();
-    const user = users.find((u) => u.email === email);
-    if (!user) return { ok: false, error: "Wrong email or password." };
-    const hash = await hashDemoPassword(email, password);
-    if (user.passwordHash) {
-      if (user.passwordHash !== hash) return { ok: false, error: "Wrong email or password." };
-    } else if (user.password === password) {
-      // Migrate a legacy plain-text record to a hash.
-      user.passwordHash = hash;
-      delete user.password;
-      demoWrite(users);
-    } else {
-      return { ok: false, error: "Wrong email or password." };
-    }
-    markSignedIn(user.id);
-    return { ok: true, uid: user.id };
+    await applyPersistence(remember);
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    markSignedIn(cred.user.uid);
+    return { ok: true, uid: cred.user.uid };
   } catch (e) {
     return { ok: false, error: friendlyAuthError(e) };
   }
@@ -354,17 +273,10 @@ export async function signInOwner(email: string, password: string, remember = tr
 export async function resetOwnerPassword(email: string): Promise<AuthResult> {
   email = email.trim().toLowerCase();
   if (!email) return { ok: false, error: "Please enter your email address." };
+  if (!isFirebaseConfigured || !auth) return { ok: false, error: AUTH_CONFIG_ERROR };
   try {
-    if (isFirebaseConfigured && auth) {
-      await sendPasswordResetEmail(auth, email);
-      return { ok: true };
-    }
-    if (isDemoMode) {
-      const user = demoUsers().find((u) => u.email === email);
-      if (!user) return { ok: false, error: "No account found with that email." };
-      return { ok: true };
-    }
-    return { ok: false, error: DEMO_BLOCKED_ERROR };
+    await sendPasswordResetEmail(auth, email);
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: friendlyAuthError(e) };
   }

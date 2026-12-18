@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { createHmac } from "node:crypto";
-import { verifyWebhookSignature } from "./razorpay";
+import { verifySubscriptionPaymentSignature, verifyWebhookSignature } from "./razorpay";
 
 const original = { ...process.env };
 
@@ -34,5 +34,31 @@ describe("verifyWebhookSignature", () => {
     expect(verifyWebhookSignature("{}", null)).toBe(false);
     vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", "");
     expect(verifyWebhookSignature("{}", "anything")).toBe(false);
+  });
+});
+
+describe("verifySubscriptionPaymentSignature", () => {
+  it("accepts a valid payment|subscription HMAC signature", () => {
+    stubConfig();
+    const paymentId = "pay_123";
+    const subscriptionId = "sub_456";
+    const signature = createHmac("sha256", "test_secret")
+      .update(`${paymentId}|${subscriptionId}`)
+      .digest("hex");
+    expect(verifySubscriptionPaymentSignature({ paymentId, subscriptionId, signature })).toBe(true);
+  });
+
+  it("rejects mismatched payment or subscription ids", () => {
+    stubConfig();
+    const signature = createHmac("sha256", "test_secret")
+      .update("pay_123|sub_456")
+      .digest("hex");
+    expect(
+      verifySubscriptionPaymentSignature({
+        paymentId: "pay_999",
+        subscriptionId: "sub_456",
+        signature,
+      })
+    ).toBe(false);
   });
 });

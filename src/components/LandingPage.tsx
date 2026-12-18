@@ -11,42 +11,67 @@ const FEATURED = ["Ember & Oak", "Casa Verde", "Maison Brioche", "The Copper Ket
 
 const FAQS = [
   {
-    q: "What is Loyalkard?",
-    a: "Loyalkard is digital stamp card software for independent cafés, restaurants, bakeries and retail shops. It replaces paper punch cards with a QR-based loyalty card that lives in the customer's phone browser — no app download required.",
+    q: "What is Loyalkard and how does a digital loyal card work?",
+    a: "Loyalkard is digital loyal card and stamp card software built for independent cafés, restaurants, bakeries, salons and retail shops across India. It replaces paper punch cards with a QR-based loyalty card in the customer's phone browser — no app download required.",
   },
   {
     q: "Do customers need to download an app?",
-    a: "No. Customers scan the counter QR code, save their name and phone or email, and their stamp card opens in the browser. They can return to it from the same device without installing anything.",
+    a: "No. Customers scan the counter QR code, enter their name and 10-digit WhatsApp or phone number, and their digital loyal card opens instantly in the phone browser.",
   },
   {
     q: "How does Loyalkard stop fake or repeated stamps?",
-    a: "The counter QR code rotates every five minutes and each code works once. Returning visits also need staff approval: the customer's request appears only in the owner's Verify tab, and a stamp is added only after the staff member confirms the person is present. This blocks screenshots and photo reuse.",
+    a: "The counter QR code is single-use and rotates automatically every five minutes or immediately after a scan. Once used or expired, screenshots and forwarded photos cannot mint another stamp.",
   },
   {
-    q: "How does the reward work?",
-    a: "The owner sets how many stamps unlock a reward, such as ten coffees for a free one. When the card is full, the customer shows a one-tap reward QR, staff scan it once, and the card resets. Every redemption is logged in the dashboard.",
+    q: "How does reward redemption work?",
+    a: "The owner sets how many stamps unlock a reward, such as ten coffees for a free one. When the card is full, the customer taps Claim reward and appears in the owner's Redeem queue; staff approve in one tap and the card resets to zero.",
+  },
+  {
+    q: "How much does a digital loyal card cost in India?",
+    a: "Loyalkard offers a Single Owner plan at ₹4,999 for 6 months or ₹8,999 per year, starting with a 14-day free trial with Razorpay autopay (UPI Autopay, cards, or eMandate). There are no per-customer or per-stamp charges.",
   },
   {
     q: "Can Loyalkard collect Google reviews and customer feedback?",
-    a: "Yes. After a visit, customers can rate their experience from the stamp card. Feedback is sent automatically by rating, and customers who leave 4–5 stars can be guided to the business's Google review link. Lower ratings stay private so the owner can follow up.",
+    a: "Yes. After a visit, customers can rate their experience from their loyal card. Customers who leave 4–5 stars can earn a bonus stamp and be guided directly to your Google Maps review link, while lower ratings stay private for follow-up.",
   },
   {
-    q: "What data can the owner see?",
-    a: "The owner dashboard shows visits, active cards, redemptions, customer names and contact details, reviews and reservations. Data can be exported to CSV for win-back campaigns.",
+    q: "What data can the business owner see?",
+    a: "The owner console shows total customers, lifetime stamps, reward redemptions, redemption rate, visit history, customer names and phone numbers, and reviews — all exportable to CSV for WhatsApp win-back campaigns.",
   },
   {
     q: "Is Loyalkard secure?",
-    a: "Loyalty actions run server-side, not in the browser. A stamp or redemption is validated and written in one transaction, and card data is readable only by the device that holds the possession cookie or by the authenticated owner.",
+    a: "Yes. Loyalty mutations run server-side in atomic transactions, and each card is bound to the customer's device via an httpOnly possession cookie or authenticated owner session.",
   },
 ];
 
 const COMPARISON: Array<[string, string, string]> = [
-  ["Getting started", "Design, print and reprint paper cards", "Turn on a QR code and start stamping"],
-  ["Customer sign-up", "Handwritten card that is easy to lose", "One scan; the card stays in the phone browser"],
-  ["Fraud protection", "Staff judgement and easy-to-copy cards", "Rotating single-use QR codes plus in-person verification"],
-  ["Customer data", "Usually none — no names, visits or history", "Names, contact details, visit history and redemptions"],
-  ["Reward redemption", "Manual punch or signature", "One-tap reward QR, logged automatically"],
-  ["Marketing follow-up", "No reliable list to contact", "Reviews, reservations and CSV exports"],
+  ["Getting started", "Design, print and reprint paper cards", "Turn on a QR loyal card and start stamping in minutes"],
+  ["Customer sign-up", "Handwritten card that is easy to lose", "One scan with 10-digit WhatsApp number; stays in browser"],
+  ["Fraud protection", "Staff judgement and easy-to-copy cards", "Single-use counter QR codes that rotate after every scan"],
+  ["Customer data", "Usually none — no names, visits or history", "Names, phone numbers, visit history and redemptions"],
+  ["Reward redemption", "Manual punch or signature", "One-tap Redeem queue approval, logged automatically"],
+  ["Marketing follow-up", "No reliable list to contact", "Google review prompts, community QR and CSV exports"],
+];
+
+const INDIA_SOLUTIONS = [
+  {
+    href: "/loyal-card-india",
+    eyebrow: "Loyal Card India",
+    title: "Digital Loyal Card for Indian Businesses",
+    body: "Replace paper punch cards with a QR-based loyal card built for India, complete with UPI Autopay billing and WhatsApp-ready exports.",
+  },
+  {
+    href: "/cafe-loyalty-card-india",
+    eyebrow: "Cafés & Bakeries",
+    title: "Café & Coffee Shop Stamp Card India",
+    body: "Launch a 'Buy 9 coffees, get the 10th free' digital stamp card at your café counter in Bengaluru, Mumbai, Delhi NCR or anywhere in India.",
+  },
+  {
+    href: "/restaurant-loyalty-card-india",
+    eyebrow: "Restaurants & Retail",
+    title: "Restaurant & Retail Loyalty Card India",
+    body: "Turn first-time diners and walk-in shoppers into repeat regulars with Google Maps review prompts and instant reward redemptions.",
+  },
 ];
 
 function HeroCardMock() {
@@ -90,7 +115,7 @@ function HeroCardMock() {
       >
         <div className="flex items-center justify-between">
           <MonogramMini />
-          <span className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">Stamp Card</span>
+          <span className="text-[10px] tracking-[0.35em] uppercase text-[#d4af37]">Loyal Card</span>
         </div>
         <p className="mt-5 text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>Ember &amp; Oak</p>
         <p className="text-sm text-neutral-400">10th coffee is on us ☕</p>
@@ -137,7 +162,7 @@ function HeroCardMock() {
           className="float-y absolute -right-4 top-24 glass rounded-2xl px-3.5 py-2.5 text-xs"
         >
           <span className="text-[#d4af37]">★ New stamp</span>
-          <p className="text-neutral-400">verified in person</p>
+          <p className="text-neutral-400">single-use counter QR</p>
         </motion.div>
         <motion.div
           initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 2 }}
@@ -145,7 +170,7 @@ function HeroCardMock() {
           style={{ animationDelay: "1.4s" }}
         >
           <span className="text-emerald-300">Reward unlocked</span>
-          <p className="text-neutral-400">one-tap QR redeem</p>
+          <p className="text-neutral-400">1-tap counter redeem</p>
         </motion.div>
       </motion.div>
     </div>
@@ -174,9 +199,9 @@ export default function LandingPage() {
             <span className="font-bold text-base sm:text-lg tracking-tight">Loyalkard<span className="text-[#d4af37]">.</span></span>
           </Link>
           <div className="hidden sm:flex items-center gap-5 text-sm text-neutral-400">
-            <a href="#what" className="hover:text-[#f0d98c] transition">What it is</a>
+            <a href="#what" className="hover:text-[#f0d98c] transition">Loyal card</a>
             <a href="#how" className="hover:text-[#f0d98c] transition">How it works</a>
-            <a href="#compare" className="hover:text-[#f0d98c] transition">Why it wins</a>
+            <Link href="/loyal-card-india" className="hover:text-[#f0d98c] transition">India</Link>
             <Link href="/pricing" className="hover:text-[#f0d98c] transition">Pricing</Link>
             <a href="#faq" className="hover:text-[#f0d98c] transition">FAQ</a>
           </div>
@@ -197,7 +222,7 @@ export default function LandingPage() {
           <div>
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
               <span className="chip px-4 py-1.5 text-xs tracking-[0.25em] uppercase">
-                <IconSparkle size={14} /> Est. 2026 · Members Club
+                <IconSparkle size={14} /> Built for India · Digital Loyal Card
               </span>
             </motion.div>
             <motion.h1
@@ -205,22 +230,22 @@ export default function LandingPage() {
               className="mt-6 text-5xl sm:text-7xl font-black leading-[1.02] tracking-tight"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              Digital stamp cards{" "}
+              Digital loyal cards{" "}
               <br />
-              <span className="italic font-semibold text-gold-grad">that make loyalty feel like gold.</span>
+              <span className="italic font-semibold text-gold-grad">that turn every visit into gold.</span>
             </motion.h1>
             <motion.p
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}
               className="mt-6 max-w-md text-lg text-neutral-400"
             >
-              Digital stamp cards for cafés, restaurants and retail. No paper, no downloads — just one scan at the counter and every visit turns into gold.
+              India&apos;s QR stamp card and loyalty card app for cafés, restaurants, bakeries and retail. One scan at the counter, zero app downloads.
             </motion.p>
 
             <motion.p
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.42 }}
               className="mt-6 max-w-xl rounded-2xl border border-[#d4af37]/25 bg-[#d4af37]/[0.06] px-5 py-4 text-sm leading-relaxed text-neutral-300"
             >
-              <strong className="text-[#f0d98c]">In short:</strong> Loyalkard is cloud-based digital stamp card software for independent cafés, restaurants, bakeries and retail shops. Customers join with one QR scan — no app download — and owners verify every stamp in person while tracking visits, reviews and redemptions from one dashboard.
+              <strong className="text-[#f0d98c]">In short:</strong> Loyalkard is a cloud-based digital loyal card and QR stamp card platform for independent businesses in India. Customers scan once with their 10-digit WhatsApp number — no app store needed — while owners prevent screenshot fraud, track visits, collect Google reviews and reward regulars from ₹4,999 (14-day free trial).
             </motion.p>
 
             <motion.p
@@ -231,18 +256,18 @@ export default function LandingPage() {
               <a href="https://v4stay.com" target="_blank" rel="noopener noreferrer" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">
                 V4Stay
               </a>
-              {" · "}Last updated <time dateTime={SITE_LAST_UPDATED}>{SITE_LAST_UPDATED_LABEL}</time>
+              {" · "}Serving cafés &amp; retail across India{" · "}Last updated <time dateTime={SITE_LAST_UPDATED}>{SITE_LAST_UPDATED_LABEL}</time>
             </motion.p>
 
             <motion.div
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
               className="mt-8 flex flex-col sm:flex-row gap-4"
             >
-              <Link href="/b/demo-cafe" className="btn-gold rounded-full px-8 py-4 font-bold text-center shadow-2xl">
-                Try the customer flow →
+              <Link href="/login" className="btn-gold rounded-full px-8 py-4 font-bold text-center shadow-2xl">
+                Start 14-day free trial →
               </Link>
-              <Link href="/dashboard/demo-cafe" className="btn-ghost rounded-full px-8 py-4 font-semibold text-center text-[#f5f0e6]">
-                See the owner console
+              <Link href="/pricing" className="btn-ghost rounded-full px-8 py-4 font-semibold text-center text-[#f5f0e6]">
+                View pricing
               </Link>
             </motion.div>
 
@@ -252,9 +277,9 @@ export default function LandingPage() {
               className="mt-12 grid grid-cols-3 max-w-md divide-x divide-white/10"
             >
               {[
-                ["0 sec", "to join — one scan"],
-                ["5 min", "single-use QR codes"],
-                ["100%", "staff-verified in person"],
+                ["0 sec", "to join — no app download"],
+                ["5 min", "single-use rotating QR"],
+                ["14 days", "free trial · UPI Autopay"],
               ].map(([v, l]) => (
                 <div key={l} className="px-5 first:pl-0">
                   <dt className="text-2xl font-extrabold text-gold-grad">{v}</dt>
@@ -285,10 +310,10 @@ export default function LandingPage() {
           <Reveal>
             <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37] text-center">The definition</p>
             <h2 className="mt-3 text-center text-4xl sm:text-5xl font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-              What is Loyalkard?
+              What is a Loyalkard digital loyal card?
             </h2>
             <p className="mx-auto mt-6 max-w-3xl text-center text-lg leading-relaxed text-neutral-400">
-              Loyalkard is a digital loyalty platform that replaces paper stamp cards with a QR code customers keep in their phone browser. A business sets how many visits unlock a reward, staff verify each visit in person, and the owner sees every stamp, redemption and customer in a live dashboard.
+              Loyalkard is a digital loyalty card platform that replaces paper stamp cards with a rotating QR code customers keep in their phone browser. A business sets how many visits unlock a reward, each scan mints a server-verified stamp, and the owner tracks every visit, redemption and review in a live dashboard.
             </p>
           </Reveal>
 
@@ -296,15 +321,15 @@ export default function LandingPage() {
             {[
               {
                 title: "For business owners",
-                body: "Launch a branded loyalty card in minutes, set the reward rule, and track repeat visits, reviews and reservations from one place.",
+                body: "Launch a branded loyal card in minutes, set the reward rule, and track repeat visits, Google reviews and customer exports from one place.",
               },
               {
                 title: "For customers",
-                body: "Join with a single scan and keep collecting stamps on the same phone — no app store, no password, no paper card to lose.",
+                body: "Join with one QR scan and keep collecting stamps on your phone — no app download, no password, no paper loyalty card to lose.",
               },
               {
                 title: "For counter staff",
-                body: "One rotating QR code and one approval tap. Stamps land in under a second, and reward redemptions take a single scan.",
+                body: "A single-use rotating QR code plus quick manual phone lookup and 1-tap reward approval in the Redeem queue.",
               },
             ].map((item) => (
               <div key={item.title} className="glass rounded-2xl p-6">
@@ -315,17 +340,17 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-10 lux-card rounded-3xl p-7">
-            <h3 className="text-lg font-bold" style={{ fontFamily: "var(--font-display)" }}>What you get with a digital stamp card</h3>
+            <h3 className="text-lg font-bold" style={{ fontFamily: "var(--font-display)" }}>What you get with a digital loyal card</h3>
             <ul className="mt-4 grid sm:grid-cols-2 gap-3 text-sm text-neutral-300">
               {[
-                "One-scan joining with name and phone or email",
+                "One-scan joining with name and 10-digit WhatsApp number",
                 "Rotating, single-use counter QR codes",
-                "In-person staff verification for returning visits",
-                "One-tap reward QR and automatic card reset",
+                "Quick manual stamp lookup by phone or email",
+                "1-tap reward claim approval and automatic card reset",
                 "Visit, redemption and customer analytics",
-                "Google review prompts and private feedback",
-                "Table reservations for restaurants",
-                "CSV export for win-back campaigns",
+                "Google Maps review prompts and private feedback",
+                "Community WhatsApp & Instagram QR code generator",
+                "CSV export for WhatsApp win-back campaigns",
               ].map((item) => (
                 <li key={item} className="flex gap-2.5">
                   <span className="text-[#d4af37]" aria-hidden>✓</span>
@@ -343,35 +368,35 @@ export default function LandingPage() {
           <Reveal>
             <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37] text-center">The magic</p>
             <h2 className="mt-3 text-center text-4xl sm:text-5xl font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-              Why do cafés choose Loyalkard?
+              Why do Indian cafés choose Loyalkard?
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-center text-base leading-relaxed text-neutral-400">
-              Owners choose Loyalkard for three practical reasons: faster counter service, loyalty fraud prevention, and customer data they can actually use.
+              Owners across India choose Loyalkard for three practical reasons: zero customer friction, screenshot-proof QR codes, and WhatsApp-ready customer data.
             </p>
           </Reveal>
           <div className="mt-16 grid md:grid-cols-3 gap-6">
             {[
               {
                 icon: <IconQr size={26} />,
-                title: "Scan. Stamp. Gone.",
-                body: "A gold QR on your counter rotates every 5 minutes and works once. Customers scan, in the door — their card lands stamped in under a second.",
+                title: "Scan. Stamp. Done.",
+                body: "A gold QR on your counter rotates automatically after each scan or every 5 minutes. Customers scan and their loyal card updates in under a second.",
                 accent: "from-[#d4af37]/25",
               },
               {
                 icon: <IconShield size={26} />,
-                title: "Fraud-proof returns",
-                body: "Returning customers request at the register; you physically confirm them and accept from your console. No photo reuse, no screenshots, no freebies.",
+                title: "Fraud-proof single-use QR",
+                body: "Every counter QR token works once and is consumed atomically on the server. No photo reuse, no screenshots, no fake stamps.",
                 accent: "from-emerald-500/25",
               },
               {
                 icon: <IconChart size={26} />,
-                title: "Insights & exports",
-                body: "Visits, redemptions and churn at a glance. Every customer saved with name + WhatsApp, exportable to CSV for win-back campaigns.",
+                title: "Insights & CSV exports",
+                body: "Visits, redemptions and customer history at a glance. Every customer saved with name + WhatsApp number, exportable to CSV anytime.",
                 accent: "from-indigo-500/25",
               },
             ].map((f, i) => (
               <Reveal key={f.title} delay={i * 0.12}>
-                <div className={`lux-card hover-lift p-7 rounded-3xl relative overflow-hidden h-full group`}>
+                <div className="lux-card hover-lift p-7 rounded-3xl relative overflow-hidden h-full group">
                   <div className={`absolute -top-16 -right-16 w-48 h-48 rounded-full bg-gradient-to-br ${f.accent} to-transparent blur-2xl opacity-70 group-hover:opacity-100 transition-opacity`} />
                   <div className="glass rounded-2xl w-14 h-14 grid place-items-center text-[#f0d98c]">{f.icon}</div>
                   <h3 className="mt-6 text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>{f.title}</h3>
@@ -383,41 +408,60 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ---------------- audience ---------------- */}
+      {/* ---------------- audience & India solutions ---------------- */}
       <section id="audience" className="pb-28 px-6">
         <div className="mx-auto max-w-5xl">
           <Reveal>
-            <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37] text-center">Who it is for</p>
+            <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37] text-center">India &amp; Industries</p>
             <h2 className="mt-3 text-center text-4xl sm:text-5xl font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-              Who is Loyalkard for?
+              Who is Loyalkard built for?
             </h2>
             <p className="mx-auto mt-6 max-w-3xl text-center text-base leading-relaxed text-neutral-400">
-              Loyalkard is built for independent businesses that rely on repeat local customers. It fits best when you want a simple loyalty card without building a custom app or printing new cards every month.
+              Loyalkard is built for independent Indian businesses that rely on repeat local customers — across Bengaluru, Mumbai, Delhi NCR, Pune, Hyderabad, Chennai, Kolkata, Kochi, Jaipur and tier-2 cities.
             </p>
           </Reveal>
           <div className="mt-12 grid sm:grid-cols-2 gap-4">
             {[
               {
                 title: "Cafés and coffee shops",
-                body: "Replace the paper coffee card with a 10-stamp digital card, then reward the regulars who come back every morning.",
+                body: "Replace the paper coffee card with a 10-stamp digital loyal card, then reward the regulars who come back every morning.",
               },
               {
                 title: "Restaurants and bakeries",
-                body: "Track visits, collect post-meal feedback and offer a reward that brings guests back — with optional table reservations.",
+                body: "Track repeat visits, collect post-meal feedback and prompt happy guests to post Google Maps reviews.",
               },
               {
-                title: "Independent retail",
-                body: "Use visit-based rewards for salons, barbers, bookshops and local stores without investing in a custom loyalty app.",
+                title: "Salons, spas and retail",
+                body: "Use visit-based rewards for salons, barbers, juice bars, bookshops and local stores without building a custom app.",
               },
               {
                 title: "Single-location owners",
-                body: "Start in demo mode, set your own reward rule, and run the whole program from one owner console.",
+                body: "Activate your 14-day free trial with UPI Autopay or card, set your own reward rule, and run the whole program from one console.",
               },
             ].map((item) => (
               <div key={item.title} className="glass rounded-2xl p-6">
                 <h3 className="text-lg font-bold" style={{ fontFamily: "var(--font-display)" }}>{item.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-400">{item.body}</p>
               </div>
+            ))}
+          </div>
+
+          <div className="mt-10 grid md:grid-cols-3 gap-4">
+            {INDIA_SOLUTIONS.map((sol) => (
+              <Link
+                key={sol.href}
+                href={sol.href}
+                className="lux-card hover-lift rounded-2xl p-6 flex flex-col justify-between transition border border-white/10 hover:border-[#d4af37]/40"
+              >
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.3em] text-[#d4af37]">{sol.eyebrow}</p>
+                  <h3 className="mt-2 text-lg font-bold text-neutral-100" style={{ fontFamily: "var(--font-display)" }}>
+                    {sol.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-neutral-400">{sol.body}</p>
+                </div>
+                <span className="mt-4 text-xs font-semibold text-[#f0d98c]">Explore guide →</span>
+              </Link>
             ))}
           </div>
         </div>
@@ -432,16 +476,16 @@ export default function LandingPage() {
               How does Loyalkard work?
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-center text-base leading-relaxed text-neutral-400">
-              A visit takes three steps: the customer scans, staff verify, and the stamp lands. The first visit registers the card; later visits add stamps until the reward unlocks.
+              A visit takes three steps: the customer scans your rotating counter QR, receives an instant stamp on their browser card, and claims their reward when the card is full.
             </p>
           </Reveal>
           <div className="mt-16 relative">
             <div className="absolute top-7 left-[2.2rem] right-[2.2rem] gold-line hidden sm:block" />
             <div className="grid sm:grid-cols-3 gap-10">
               {[
-                ["01", "Join in one scan", "Customer scans the counter QR, types name + WhatsApp, card is theirs instantly."],
-                ["02", "Return & verify", "Next visit: they scan again, staff taps ✓ Accept — stamp lands via anti-fraud check."],
-                ["03", "Unlock & toast", "At the last stamp the card glows; cashier scans the reward QR, the cup is on the house."],
+                ["01", "Join in one scan", "Customer scans the counter QR, enters name + 10-digit WhatsApp number, and receives their digital loyal card instantly."],
+                ["02", "Return & collect", "On their next visit, they scan the fresh single-use QR code or staff tap +1 Stamp by phone number."],
+                ["03", "Unlock & redeem", "At the target stamp, the customer taps Claim reward and staff approve in one tap — card resets automatically."],
               ].map(([n, t, b], i) => (
                 <Reveal key={n} delay={i * 0.14}>
                   <div className="relative">
@@ -464,15 +508,15 @@ export default function LandingPage() {
           <Reveal>
             <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37] text-center">The difference</p>
             <h2 className="mt-3 text-center text-4xl sm:text-5xl font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-              Loyalkard vs paper stamp cards
+              Loyalkard vs paper loyal cards
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-center text-base leading-relaxed text-neutral-400">
-              Paper cards are cheap to start but expensive to run: they get lost, copied and never tell you who your best customers are. Loyalkard keeps the same simple habit while adding verification and data.
+              Paper punch cards are cheap to print once but expensive to run: they get lost, copied and never tell you who your best customers are. Loyalkard keeps the same habit with server verification and data.
             </p>
           </Reveal>
           <div className="mt-10 overflow-x-auto rounded-3xl border border-white/10">
             <table className="w-full min-w-[640px] text-left text-sm">
-              <caption className="sr-only">Comparison of paper stamp cards and Loyalkard digital stamp cards</caption>
+              <caption className="sr-only">Comparison of paper stamp cards and Loyalkard digital loyal cards</caption>
               <thead className="bg-white/[0.04] text-neutral-200">
                 <tr>
                   <th scope="col" className="px-5 py-4 font-semibold">Feature</th>
@@ -546,12 +590,13 @@ export default function LandingPage() {
             Who builds Loyalkard?
           </h2>
           <p className="mt-4 text-sm leading-relaxed text-neutral-400">
-            Loyalkard is designed and operated by V4Stay, a team building hospitality and loyalty software. We are
+            Loyalkard is designed and operated by V4Stay, an Indian software team building hospitality and loyalty tools. We are
             responsible for the product, the policies on this site, and the support inbox — not an anonymous reseller.
           </p>
           <p className="mt-4 text-sm leading-relaxed text-neutral-400">
-            Read more <Link href="/about" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">about Loyalkard and V4Stay</Link>, or{" "}
-            <Link href="/contact" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">contact the team</Link> with a product or rollout question.
+            Read more <Link href="/about" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">about Loyalkard and V4Stay</Link>, explore{" "}
+            <Link href="/loyal-card-india" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">digital loyal cards in India</Link>, or{" "}
+            <Link href="/contact" className="text-[#f0d98c] underline underline-offset-4 hover:text-white">contact the team</Link>.
           </p>
         </div>
       </section>
@@ -621,14 +666,14 @@ export default function LandingPage() {
             <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[500px] h-[300px] rounded-full bg-[#d4af37]/15 blur-[100px]" />
             <p className="text-[10px] tracking-[0.4em] uppercase text-[#d4af37]">Ready when you are</p>
             <h2 className="mt-4 text-4xl sm:text-5xl font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-              Your café deserves a <span className="italic text-gold-grad">gold</span> ritual.
+              Your café deserves a <span className="italic text-gold-grad">gold</span> loyal card.
             </h2>
             <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-neutral-400">
-              Open the interactive customer demo or explore the owner console. No signup is needed to see how a digital stamp card works.
+              Create your owner account, activate your 14-day free trial with autopay, and launch your digital loyal card in minutes.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row justify-center gap-4">
-              <Link href="/b/demo-cafe" className="btn-gold rounded-full px-8 py-4 font-bold">Try the customer flow →</Link>
-              <Link href="/dashboard/demo-cafe" className="btn-ghost rounded-full px-8 py-4 font-semibold text-[#f5f0e6]">Owner console</Link>
+              <Link href="/login" className="btn-gold rounded-full px-8 py-4 font-bold">Start 14-day free trial →</Link>
+              <Link href="/pricing" className="btn-ghost rounded-full px-8 py-4 font-semibold text-[#f5f0e6]">View pricing</Link>
             </div>
           </div>
         </Reveal>

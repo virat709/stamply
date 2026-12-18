@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { billingAllows } from "./billing-guard";
 import { getStore } from "./select";
 import { mergeAndSetClaim as setClaim } from "./cards-cookie";
-import { businessKey, normalizePhone, type CollectOutcome } from "./store";
+import { businessKey, normalizePhone, ruleExpired, type CollectOutcome } from "./store";
 
 /** The single entry point for the customer join/collect flow:
  *  Auto-approves after details are entered — stamps immediately when a live
@@ -19,12 +20,18 @@ export async function collect(input: {
   if (!business) return NextResponse.json({ error: "This loyalty program doesn't exist." }, { status: 404 });
 
   const bId = businessKey(business.id); // canonical ID
+  if (!(await billingAllows(bId))) {
+    return NextResponse.json({ error: "This loyalty program is currently inactive." }, { status: 403 });
+  }
   const max = business.loyaltyRule.requiredStamps ?? 10;
   const phone = normalizePhone(input.phoneNumber);
   let customer = await store.findCustomerByPhone(phone);
   let created = false;
 
   if (!customer) {
+    if (ruleExpired(business.loyaltyRule)) {
+      return NextResponse.json({ error: "This loyalty offer has expired." }, { status: 400 });
+    }
     const registered = await store.registerCustomer({ name: input.name, phoneNumber: phone });
     customer = registered.customer;
     created = registered.created;

@@ -16,12 +16,6 @@ const config = {
 
 export const isFirebaseConfigured = Boolean(config.apiKey && config.projectId && config.appId);
 
-/** The localStorage demo (accounts + data on the device) is only for local
- *  development. A production deploy without Firebase keys must fail loudly
- *  instead of pretending to be a real multi-tenant service. */
-export const isDemoMode = !isFirebaseConfigured && process.env.NODE_ENV !== "production";
-export const isDemoModeBlocked = !isFirebaseConfigured && process.env.NODE_ENV === "production";
-
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 

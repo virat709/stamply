@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   STAMP_COOLDOWN_MS,
   businessKey,
+  canonicalPhoneDigits,
   cardIdFor,
   customerIdForPhone,
   newStampCode,
   normalizePhone,
+  phoneVariants,
+  ruleExpired,
   safeDecode,
   stampGuard,
   tokenDocId,
@@ -42,6 +45,28 @@ describe("customerIdForPhone", () => {
 
   it("produces a safe document id", () => {
     expect(customerIdForPhone("+15550102233")).toMatch(/^c_[a-f0-9]{24}$/);
+  });
+
+  it("converges Indian 10-digit, 0-prefixed, and +91 numbers to one customer id", () => {
+    const a = customerIdForPhone("9876543210");
+    const b = customerIdForPhone("+91 98765 43210");
+    const c = customerIdForPhone("09876543210");
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+    expect(canonicalPhoneDigits("9876543210")).toBe("919876543210");
+    expect(phoneVariants("9876543210")).toContain("+919876543210");
+  });
+});
+
+describe("ruleExpired", () => {
+  it("treats null/empty expiry as active", () => {
+    expect(ruleExpired(null)).toBe(false);
+    expect(ruleExpired({ expiresAt: null })).toBe(false);
+  });
+
+  it("detects past dates and allows future dates", () => {
+    expect(ruleExpired({ expiresAt: "2020-01-01" })).toBe(true);
+    expect(ruleExpired({ expiresAt: "2099-12-31" })).toBe(false);
   });
 });
 

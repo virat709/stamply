@@ -115,8 +115,8 @@ export default function TermsPage() {
         <p>
           We work to keep the Service available, but we do not guarantee uninterrupted or error-free operation.
           Maintenance, security work, provider outages and events outside our control may affect availability. We
-          may add, change or remove features. Features labelled beta or demo are provided as-is and may change
-          without notice.
+          may add, change or remove features. Features labelled beta are provided as-is and may change without
+          notice.
         </p>
 
         <h2>12. Disclaimers</h2>

@@ -1,4 +1,4 @@
-﻿import type { Metadata, Viewport } from "next";
+import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Geist, Geist_Mono, Fraunces } from "next/font/google";
@@ -42,26 +42,29 @@ export const metadata: Metadata = {
   publisher: SITE_OWNER,
   category: "Business software",
   keywords: [
-    "digital stamp card",
-    "digital loyalty card",
-    "stamp card software",
-    "cafe loyalty program",
-    "restaurant loyalty app",
-    "digital punch card",
-    "customer retention software",
+    "loyal card",
+    "loyal card India",
+    "loyal card app",
+    "digital loyal card",
     "loyal cards",
-    "loyalty card app",
-    "loyalkard",
-    "stamp card for cafe",
-    "digital punch card India",
-    "loyalty program for small business",
-    "loyalty program for small business India",
-    "QR loyalty card",
-    "stamp card software India",
-    "cafe loyalty program India",
+    "loyalty card app India",
+    "digital loyalty card",
+    "digital loyalty card India",
+    "digital stamp card",
     "digital stamp card India",
-    "loyalty app for restaurants India",
+    "stamp card software",
+    "stamp card software India",
+    "QR loyalty card",
+    "QR loyalty card India",
+    "cafe loyalty program India",
+    "restaurant loyalty app India",
+    "coffee shop stamp card India",
+    "bakery loyalty card India",
+    "salon loyalty card India",
+    "loyalty program for small business India",
+    "digital punch card India",
     "no-app loyalty card",
+    "loyalkard",
   ],
   referrer: "origin-when-cross-origin",
   formatDetection: { telephone: false, address: false, email: false },
@@ -73,7 +76,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    locale: "en_US",
+    locale: "en_IN",
   },
   twitter: {
     card: "summary_large_image",
@@ -98,7 +101,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="en-IN"
       className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">

@@ -17,10 +17,6 @@ export async function generateMetadata({
   try {
     const store = getStore();
     business = await store.getBusiness(businessId);
-    if (!business && businessId === "demo-cafe") {
-      await store.seedDemo();
-      business = await store.getBusiness(businessId);
-    }
   } catch {
     /* fall through to the not-found metadata */
   }

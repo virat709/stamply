@@ -11,9 +11,19 @@ vi.mock("node:fs/promises", () => ({
   default: {
     mkdir: vi.fn(async () => undefined),
     writeFile: vi.fn(async () => undefined),
+    rename: vi.fn(async () => undefined),
   },
   mkdir: vi.fn(async () => undefined),
   writeFile: vi.fn(async () => undefined),
+  rename: vi.fn(async () => undefined),
+}));
+
+const { billingRecords } = vi.hoisted(() => ({
+  billingRecords: new Map<string, { status: string }>(),
+}));
+
+vi.mock("./billing-store", () => ({
+  getBillingRecord: vi.fn(async (id: string) => billingRecords.get(id) ?? null),
 }));
 
 vi.mock("./select", async () => {
@@ -27,10 +37,24 @@ import { collect } from "./collect";
 describe("collect, auto-approval, and reward claim regression checks", () => {
   beforeEach(() => {
     delete (globalThis as { __loyalkardFileDb?: unknown }).__loyalkardFileDb;
+    billingRecords.clear();
+  });
+
+  it("blocks customer collect when the business has no active subscription", async () => {
+    const biz = await fileStore.createBusiness("owner-1", "Unpaid Cafe");
+    const res = await collect({
+      businessId: biz.id,
+      name: "Asha",
+      phoneNumber: "9876543210",
+      code: null,
+      req: new Request("https://stamp.v4stay.com/api/collect", { method: "POST" }),
+    });
+    expect(res.status).toBe(403);
   });
 
   it("auto-approves visits without manual verification and supports reward claim + reset", async () => {
     const biz = await fileStore.createBusiness("owner-1", "Bean Counter");
+    billingRecords.set(biz.id, { status: "active" });
     await fileStore.saveBusiness(
       { ...biz, loyaltyRule: { requiredStamps: 3, rewardDescription: "Free Latte", expiresAt: null, minSpend: null } },
       "owner-1"

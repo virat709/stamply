@@ -30,10 +30,6 @@ export default async function Image({
   try {
     const store = getStore();
     business = await store.getBusiness(businessId);
-    if (!business && businessId === "demo-cafe") {
-      await store.seedDemo();
-      business = await store.getBusiness(businessId);
-    }
   } catch {
     /* render the generic fallback below */
   }

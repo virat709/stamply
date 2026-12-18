@@ -45,12 +45,12 @@ export default function AboutPage() {
 
         <h2>What Loyalkard does</h2>
         <ul>
-          <li>Creates a digital stamp card that customers open from a QR code, with no app download.</li>
+          <li>Creates a digital loyal card that customers open from a QR code, with no app download.</li>
           <li>Rotates the counter QR code every five minutes and makes each code single-use.</li>
-          <li>Requires staff approval for returning visits, so screenshots and photo reuse cannot mint stamps.</li>
-          <li>Issues a one-tap reward QR when the card is full, then resets the card automatically.</li>
+          <li>Supports quick manual phone/email stamp lookup for regulars at busy counters.</li>
+          <li>Lets customers request a reward claim when the card is full, then resets the card in one tap.</li>
           <li>Collects customer feedback, guides happy customers to Google reviews, and keeps low ratings private.</li>
-          <li>Adds optional table reservations and CSV exports for win-back campaigns.</li>
+          <li>Provides Community QR codes and CSV exports for WhatsApp win-back campaigns.</li>
         </ul>
 
         <h2>Who Loyalkard is for</h2>
@@ -91,7 +91,7 @@ export default function AboutPage() {
 
         <h2>Talk to us</h2>
         <p>
-          Questions about the product, a demo, or a rollout? Email{" "}
+          Questions about the product, onboarding, or a rollout? Email{" "}
           <a href={`mailto:${SITE_CONTACT_EMAIL}`}>{SITE_CONTACT_EMAIL}</a> or use the{" "}
           <Link href="/contact">contact page</Link>. For privacy and data requests, use the{" "}
           <Link href="/privacy">privacy policy</Link> contact details.

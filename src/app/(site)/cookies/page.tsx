@@ -47,10 +47,6 @@ export default function CookiesPage() {
             that card and collect stamps after staff approval.
           </li>
           <li>
-            <strong>Demo-mode local storage:</strong> when the app runs without Firebase configuration, demo data may
-            be saved in your browser so the sample experience persists between reloads.
-          </li>
-          <li>
             <strong>Security and request handling:</strong> limited technical data used to route requests, prevent
             abuse and keep the service reliable.
           </li>
@@ -73,7 +69,7 @@ export default function CookiesPage() {
         <p>
           You can block or delete cookies in your browser settings. Because the cookies we use are essential,
           blocking them may prevent you from signing in to the owner console or accessing a stamp card on that
-          device. Clearing site data in demo mode may reset the sample card.
+          device.
         </p>
         <p>
           To remove data associated with a real loyalty card, contact the business that issued it or email{" "}

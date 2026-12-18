@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { billingAllows } from "@/lib/server/billing-guard";
 import { getStore } from "@/lib/server/select";
 import { getClaims } from "@/lib/server/cards-cookie";
 import { reviewSchema } from "@/lib/schemas";
@@ -38,6 +39,9 @@ export async function POST(req: Request) {
     const sameCard = !!claim && (claim.cardId === card.id || claim.cardId.toLowerCase() === card.id.toLowerCase());
     if (!sameCard || !claim || claim.token !== card.ownerToken) {
       return NextResponse.json({ error: "Card verification failed." }, { status: 401 });
+    }
+    if (!(await billingAllows(card.businessId))) {
+      return NextResponse.json({ error: "This loyalty program is currently inactive." }, { status: 403 });
     }
 
     // Targeted lookups: never download the whole review history to enforce a

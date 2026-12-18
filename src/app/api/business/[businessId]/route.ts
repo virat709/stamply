@@ -16,11 +16,7 @@ export async function GET(
     }
 
     const store = getStore();
-    let business = await store.getBusiness(businessId);
-    if (!business && businessId === "demo-cafe") {
-      await store.seedDemo();
-      business = await store.getBusiness(businessId);
-    }
+    const business = await store.getBusiness(businessId);
 
     if (!business) {
       return NextResponse.json({ error: "Business not found." }, { status: 404 });

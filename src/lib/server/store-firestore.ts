@@ -6,8 +6,9 @@ import type { Business, BusinessStats, Customer, ReadyRedemption, Review, StampC
 import { autoFeedback } from "@/lib/review-feedback";
 import { adminCredentials, firebasePrivateKey } from "./config";
 import {
-  businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone, safeDecode,
-  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
+  businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone,
+  OFFER_EXPIRED_MSG, phoneVariants, ruleExpired, safeDecode, stampGuard, tokenDocId,
+  TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
 } from "./store";
 
 // Production store: Firebase Admin SDK. Requires a service account in env:
@@ -202,18 +203,6 @@ class FirestoreStore implements Store {
     await dataDb().collection("businesses").doc(id).set(b);
     return b;
   }
-  async seedDemo(): Promise<void> {
-    const ref = dataDb().collection("businesses").doc("demo-cafe");
-    if (!(await ref.get()).exists) {
-      await ref.set({
-        id: "demo-cafe",
-        name: "Demo Café",
-        loyaltyRule: { requiredStamps: 10, rewardDescription: "Free coffee of your choice", expiresAt: null, minSpend: null },
-        profile: { reservationsEnabled: false },
-        createdAt: new Date().toISOString(),
-      });
-    }
-  }
   async saveBusiness(b: Business, ownerId: string): Promise<void> {
     const existing = await this.getBusiness(b.id);
     if (!existing) throw new Error("Business not found.");
@@ -240,21 +229,15 @@ class FirestoreStore implements Store {
   async findCustomerByPhone(phone: string): Promise<Customer | null> {
     const raw = normalizePhone(phone);
     if (!raw) return null;
-    const snap = await dataDb().collection("customers").where("phoneNumber", "==", raw).limit(1).get();
-    if (!snap.empty) {
-      return { id: snap.docs[0].id, ...snap.docs[0].data() } as Customer;
+    const directSnap = await dataDb().collection("customers").doc(customerIdForPhone(phone)).get();
+    if (directSnap.exists) {
+      return { id: directSnap.id, ...directSnap.data() } as Customer;
     }
-    const digits = phone.replace(/\D/g, "");
-    if (digits.length >= 7) {
-      // Exact digits only (handles a stored number missing the leading +).
-      // Never suffix-match: similar numbers can belong to different people.
-      for (const cand of [digits, `+${digits}`]) {
-        if (cand !== raw) {
-          const s = await dataDb().collection("customers").where("phoneNumber", "==", cand).limit(1).get();
-          if (!s.empty) {
-            return { id: s.docs[0].id, ...s.docs[0].data() } as Customer;
-          }
-        }
+    const variants = phoneVariants(phone).slice(0, 10);
+    if (variants.length > 0) {
+      const snap = await dataDb().collection("customers").where("phoneNumber", "in", variants).limit(1).get();
+      if (!snap.empty) {
+        return { id: snap.docs[0].id, ...snap.docs[0].data() } as Customer;
       }
     }
     return null;
@@ -340,9 +323,11 @@ class FirestoreStore implements Store {
   async stampWithToken(businessId: string, code: string, customerId: string, maxOverride?: number): Promise<StampCard | string> {
     const d = dataDb();
     const bId = businessKey(businessId);
+    const business = await this.getBusiness(bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const tokenRef = d.collection("stampTokens").doc(tokenDocId(bId, code));
     const cardRef = d.collection("stampCards").doc(cardIdFor(bId, customerId));
-    const max = maxOverride ?? maxStamps(await this.getBusiness(bId));
+    const max = maxOverride ?? maxStamps(business);
     const now = new Date().toISOString();
     try {
       return await d.runTransaction(async (tx: Transaction) => {
@@ -366,8 +351,10 @@ class FirestoreStore implements Store {
   async addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string> {
     const d = dataDb();
     const bId = businessKey(businessId);
+    const business = await this.getBusiness(bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const cardRef = d.collection("stampCards").doc(cardIdFor(bId, customerId));
-    const max = opts?.maxStamps ?? maxStamps(await this.getBusiness(bId));
+    const max = opts?.maxStamps ?? maxStamps(business);
     const now = new Date().toISOString();
     try {
       return await d.runTransaction(async (tx: Transaction) =>
@@ -385,6 +372,7 @@ class FirestoreStore implements Store {
     if (!card) return "No stamp card found for this customer.";
     if (card.businessId !== bId) return "This card belongs to a different restaurant.";
     const business = await this.getBusiness(bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const max = maxStamps(business);
     const now = new Date().toISOString();
     const ref = d.collection("stampCards").doc(card.id);
@@ -406,14 +394,14 @@ class FirestoreStore implements Store {
   async listReadyRedemptions(businessId: string): Promise<ReadyRedemption[]> {
     const d = dataDb();
     const bId = businessKey(businessId);
-    const [business, cardsSnap] = await Promise.all([
-      this.getBusiness(bId),
-      d.collection("stampCards").where("businessId", "==", bId).limit(5000).get(),
-    ]);
+    const business = await this.getBusiness(bId);
     const max = maxStamps(business);
-    const fullCards = cardsSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() } as StampCard))
-      .filter((c) => c.currentStamps >= max);
+    const cardsSnap = await d
+      .collection("stampCards")
+      .where("businessId", "==", bId)
+      .where("currentStamps", ">=", max)
+      .get();
+    const fullCards = cardsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as StampCard));
     if (fullCards.length === 0) return [];
 
     const customerIds = [...new Set(fullCards.map((c) => c.customerId))];
@@ -455,6 +443,7 @@ class FirestoreStore implements Store {
     if (!card) return "No stamp card found for this customer.";
     if (card.businessId !== bId) return "This card belongs to a different restaurant.";
     const business = await this.getBusiness(bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const max = maxStamps(business);
     const now = new Date().toISOString();
     // Use the resolved document id, not the raw URL/pasted value: getCard can
@@ -601,8 +590,8 @@ class FirestoreStore implements Store {
     const d = dataDb();
     const bId = businessKey(businessId);
     const [cardsSnap, visitsSnap] = await Promise.all([
-      d.collection("stampCards").where("businessId", "==", bId).limit(5000).get(),
-      d.collection("visits").where("businessId", "==", bId).limit(5000).get(),
+      d.collection("stampCards").where("businessId", "==", bId).select("customerId", "currentStamps", "totalRedemptions").get(),
+      d.collection("visits").where("businessId", "==", bId).select("customerId", "timestamp", "type").get(),
     ]);
     const cardMap = new Map(cardsSnap.docs.map((doc) => [doc.data().customerId, doc.data() as StampCard]));
     const allVisits = visitsSnap.docs.map((doc) => ({ id: doc.id, ...(doc.data() as { customerId: string; timestamp: string; type: "stamp_added" | "reward_redeemed" }) }));
@@ -700,7 +689,7 @@ class FirestoreStore implements Store {
     const snap = await dataDb()
       .collection("reviews")
       .where("customerId", "==", customerId)
-      .limit(100)
+      .select("businessId", "rating", "bonusGranted", "createdAt")
       .get();
     if (snap.empty) return null;
     const reviews = snap.docs
@@ -714,7 +703,7 @@ class FirestoreStore implements Store {
     const snap = await dataDb()
       .collection("reviews")
       .where("customerId", "==", customerId)
-      .limit(100)
+      .select("businessId", "rating", "bonusGranted", "createdAt")
       .get();
     return snap.docs.filter((doc) => {
       const r = doc.data() as Review;

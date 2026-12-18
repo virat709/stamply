@@ -202,7 +202,7 @@ export default function Login() {
         </div>
 
         <p className="relative text-[11px] tracking-widest uppercase text-neutral-400">
-          {isFirebaseConfigured ? "Secured by Firebase Auth" : "Demo mode · accounts saved locally · add Firebase keys to go live"}
+          {isFirebaseConfigured ? "Secured by Firebase Auth" : "Firebase Auth configuration required"}
         </p>
       </div>
 
@@ -445,9 +445,9 @@ export default function Login() {
           </div>
 
           <p className="mt-6 text-center text-sm text-neutral-400">
-            Just exploring?{" "}
-            <Link href="/dashboard/demo-cafe" className="text-[#d4af37] hover:text-[#f0d98c] font-semibold">
-              Try the demo console →
+            Want to see plan details?{" "}
+            <Link href="/pricing" className="text-[#d4af37] hover:text-[#f0d98c] font-semibold">
+              View pricing →
             </Link>
           </p>
           <p className="mt-3 text-center text-[11px] text-neutral-400">

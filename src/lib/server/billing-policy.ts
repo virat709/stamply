@@ -1,22 +1,26 @@
 import type { SubscriptionStatus } from "./billing-store";
 
-/** Razorpay webhook events we understand, mapped to our local status. */
+/** Razorpay webhook events we understand, mapped to our local status.
+ *  - Authorizing autopay (14-day trial) fires subscription.authenticated -> active.
+ *  - Temporary payment failures / pauses map to "paused" so subscription.resumed
+ *    or subscription.charged can recover access automatically. */
 export const STATUS_BY_EVENT: Record<string, SubscriptionStatus> = {
   "subscription.created": "created",
-  "subscription.authenticated": "created",
+  "subscription.authenticated": "active",
   "subscription.activated": "active",
   "subscription.charged": "active",
   "subscription.resumed": "active",
   "subscription.pending": "created",
-  "subscription.halted": "cancelled",
+  "subscription.halted": "paused",
+  "subscription.paused": "paused",
   "subscription.cancelled": "cancelled",
-  "subscription.paused": "cancelled",
-  "subscription.completed": "cancelled",
+  "subscription.completed": "expired",
   "subscription.expired": "expired",
 };
 
-/** Webhooks can arrive out of order. Never let a late event resurrect a dead
- *  subscription, and never replay creation/cancellation twice. */
+/** Webhooks can arrive out of order. Never let a late event resurrect an
+ *  explicitly cancelled/expired subscription, never downgrade an active or
+ *  paused subscription back to created/pending, and allow paused -> active. */
 export function canTransition(
   current: SubscriptionStatus | undefined,
   next: SubscriptionStatus
@@ -26,8 +30,9 @@ export function canTransition(
   if (current === "expired") return false;
   if (current === "cancelled") return next === "expired";
   if (current === "created") return next !== "created";
-  // Active can stay active (a renewal updates the period end), or end.
-  return true;
+  if (current === "paused") return next === "active" || next === "cancelled" || next === "expired";
+  // Active can stay active (renewal / authenticated -> activated -> charged), pause, cancel, or expire.
+  return next !== "pending" && next !== "created";
 }
 
 /** A stable key for one webhook delivery. The provider event id is best; when

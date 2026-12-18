@@ -34,8 +34,7 @@ export default function ContactPage() {
         <h2>Product and account support</h2>
         <p>
           Email <a href={`mailto:${SITE_CONTACT_EMAIL}`}>{SITE_CONTACT_EMAIL}</a> for help with the owner console,
-          onboarding, stamp cards, QR codes, reviews, reservations or exports. We aim to reply within two business
-          days.
+          onboarding, loyal cards, QR codes, reviews or CSV exports. We aim to reply within two business days.
         </p>
 
         <h2>Privacy and data requests</h2>
@@ -56,7 +55,7 @@ export default function ContactPage() {
 
         <h2>For business owners</h2>
         <ul>
-          <li>Onboarding and demo walkthroughs for your team.</li>
+          <li>Onboarding and setup walkthroughs for your team.</li>
           <li>Console access, staff approvals and QR setup.</li>
           <li>Data export and deletion requests.</li>
           <li>Security, privacy and data-processing questions.</li>

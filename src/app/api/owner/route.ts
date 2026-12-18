@@ -3,7 +3,6 @@ import { getStore } from "@/lib/server/select";
 import { requireOwner } from "@/lib/server/store-firestore";
 import { businessSaveSchema, contactLookupSchema } from "@/lib/schemas";
 import { serverError } from "@/lib/server/http";
-import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { billingAllows } from "@/lib/server/billing-guard";
 
 export const dynamic = "force-dynamic";
@@ -19,37 +18,15 @@ function signInRequired() {
   return NextResponse.json({ error: "Sign in required." }, { status: 401 });
 }
 
-/** The public demo console is allowed in production, but cap its writes so it
- *  can't be used as a free Firestore write endpoint. */
-async function demoRateLimit(req: Request, uid: string): Promise<NextResponse | null> {
-  if (uid !== "demo") return null;
-  const limit = await rateLimit(`demo-console:${clientIp(req)}`, 60, 60_000);
-  if (limit.allowed) return null;
-  return NextResponse.json(
-    { error: "Demo console is busy — try again shortly." },
-    { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
-  );
-}
-
 /** Owner gateway. Every call must carry a Firebase ID token (Header:
  *  Authorization: Bearer …) verified server-side; every business-scoped
  *  action re-checks that the caller owns that business. */
 async function guard(req: Request, businessId?: string): Promise<GuardResult | NextResponse> {
   const store = getStore();
   if (businessId) {
-    let business = await store.getBusiness(businessId);
-    if (!business && businessId === "demo-cafe") {
-      await store.seedDemo();
-      business = await store.getBusiness(businessId);
-    }
+    const business = await store.getBusiness(businessId);
     if (!business) return NextResponse.json({ error: "Business not found." }, { status: 404 });
-
-    if (!business.ownerId) {
-      // The seeded demo café is deliberately public so the marketing links
-      // work in production too. Other ownerless businesses are not allowed.
-      if (business.id !== "demo-cafe") return signInRequired();
-      return { uid: "demo", businessId: business.id, maxStamps: business.loyaltyRule.requiredStamps };
-    }
+    if (!business.ownerId) return signInRequired();
 
     try {
       const uid = await requireOwner(req);
@@ -81,17 +58,17 @@ export async function GET(req: Request) {
       if (!businessId || !code) return NextResponse.json({ token: null });
       const g = await guard(req, businessId);
       if (g instanceof NextResponse) return g;
-      const demoLimitedGet = await demoRateLimit(req, g.uid);
-      if (demoLimitedGet) return demoLimitedGet;
-      const token = await getStore().getToken(g.businessId ?? businessId, code.slice(0, 32));
+      const bId = g.businessId ?? businessId;
+      if (!(await billingAllows(bId))) {
+        return NextResponse.json({ error: "An active subscription is required for this console." }, { status: 403 });
+      }
+      const token = await getStore().getToken(bId, code.slice(0, 32));
       return NextResponse.json({ token });
     }
 
     if (kind === "businesses") {
       const g = await guard(req);
       if (g instanceof NextResponse) return g;
-      const demoLimitedGet = await demoRateLimit(req, g.uid);
-      if (demoLimitedGet) return demoLimitedGet;
       const businesses = await getStore().listBusinessesByOwner(g.uid);
       return NextResponse.json({ businesses });
     }
@@ -101,8 +78,6 @@ export async function GET(req: Request) {
     if (!(await billingAllows(bId))) {
       return NextResponse.json({ error: "An active subscription is required for this console." }, { status: 403 });
     }
-    const demoLimited = await demoRateLimit(req, g.uid);
-    if (demoLimited) return demoLimited;
     const store = getStore();
 
     switch (kind) {
@@ -149,8 +124,6 @@ export async function POST(req: Request) {
 
     const g = effectiveBusinessId ? await guard(req, effectiveBusinessId) : await guard(req);
     if (g instanceof NextResponse) return g;
-    const demoLimited = await demoRateLimit(req, g.uid);
-    if (demoLimited) return demoLimited;
     const { uid } = g;
     // Always operate on the canonical business id from the database, never on
     // the casing the browser happened to send.
@@ -165,10 +138,9 @@ export async function POST(req: Request) {
         if (!name) return NextResponse.json({ error: "Enter your restaurant's name." }, { status: 400 });
         if (name.length > 80) return NextResponse.json({ error: "Restaurant name must be 80 characters or fewer." }, { status: 400 });
         const existing = await store.listBusinessesByOwner(uid);
-        if (existing.length >= 10) {
-          return NextResponse.json({ error: "You've reached the maximum of 10 businesses per account. Delete one to create another." }, { status: 429 });
+        if (existing.length >= 1) {
+          return NextResponse.json({ error: "Your account already has a business console." }, { status: 409 });
         }
-        await store.seedDemo();
         const business = await store.createBusiness(uid, name);
         return NextResponse.json({ business });
       }

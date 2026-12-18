@@ -68,13 +68,6 @@ export default function SecurityPage() {
           <li>Reward QR codes are single-use and logged when redeemed.</li>
         </ul>
 
-        <h2>Demo mode</h2>
-        <p>
-          The public demo runs with local sample data and is not a production environment. Do not enter real customer
-          records into demo mode. Production deployments use Firebase with the service-account configuration
-          described in the deployment documentation.
-        </p>
-
         <h2>Incident response</h2>
         <p>
           If we become aware of a security incident affecting personal data, we investigate, contain the issue, and

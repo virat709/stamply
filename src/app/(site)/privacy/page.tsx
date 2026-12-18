@@ -78,14 +78,8 @@ export default function PrivacyPage() {
 
         <h3>Payment information</h3>
         <p>
-          If a paid plan is offered and you subscribe, payment details are processed by our payment provider. We do
-          not store full payment card numbers on Loyalkard servers.
-        </p>
-
-        <h3>Demo mode</h3>
-        <p>
-          When Loyalkard runs in local demo mode, data may be stored in your browser or in a local server file instead
-          of a production cloud database. Demo data should not be used for real customer records.
+          When you subscribe, payment and autopay details are processed by our payment provider. We do not store full
+          payment card numbers on Loyalkard servers.
         </p>
 
         <h2>3. How we use information</h2>
@@ -147,8 +141,7 @@ export default function PrivacyPage() {
         <p>
           We keep business account data while the account is active and for a reasonable period afterwards for
           backups, dispute resolution and legal compliance. Customer and loyalty data is kept while the business
-          uses Loyalkard or until a valid deletion request is completed. Demo data may be reset or deleted at any
-          time.
+          uses Loyalkard or until a valid deletion request is completed.
         </p>
 
         <h2>9. How we protect data</h2>

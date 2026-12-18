@@ -1,7 +1,9 @@
 /** Public, client-safe pricing catalog. No secrets or server-only values here. */
 
 export type BillingPeriod = "6m" | "12m";
-export type PlanId = "counter" | "multi";
+export type PlanId = "counter";
+
+export const TRIAL_DAYS = 14;
 
 export interface PlanDefinition {
   id: PlanId;
@@ -10,7 +12,7 @@ export interface PlanDefinition {
   description: string;
   featured: boolean;
   features: string[];
-  /** Amount in INR, never paise. */
+  /** Amount in INR, never paise. Kept within the ₹15,000 UPI Autopay mandate limit. */
   prices: Record<BillingPeriod, number>;
 }
 
@@ -24,33 +26,19 @@ export const PERIOD_LABELS: Record<BillingPeriod, string> = {
 export const PLANS: PlanDefinition[] = [
   {
     id: "counter",
-    name: "Counter",
-    note: "For one location",
-    description: "Run your stamp card, rewards and reviews from a single counter.",
+    name: "Single Owner",
+    note: "14-day free trial · Autopay",
+    description: "Run your stamp card, rewards and reviews from your business console.",
     featured: true,
     features: [
-      "Digital stamp card and counter QR",
-      "Staff-verified returning visits",
-      "Reward QR and redemption log",
-      "Google review prompts",
-      "Customer CSV export",
-      "Counter and community QR codes",
+      "14-day free trial with autopay setup",
+      "Digital stamp card and rotating counter QR",
+      "Staff-verified visits and manual stamp lookup",
+      "Reward claim queue and redemption log",
+      "Google review prompts and private feedback",
+      "Customer CSV export and community QR code",
     ],
     prices: { "6m": 4999, "12m": 8999 },
-  },
-  {
-    id: "multi",
-    name: "Multi-location",
-    note: "Up to 5 locations",
-    description: "A shared setup for businesses running more than one location.",
-    featured: false,
-    features: [
-      "Everything in Counter",
-      "Multiple business locations",
-      "Central owner access",
-      "Onboarding and rollout support",
-    ],
-    prices: { "6m": 9999, "12m": 17999 },
   },
 ];
 

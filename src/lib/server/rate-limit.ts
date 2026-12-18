@@ -41,16 +41,19 @@ function memoryRateLimit(key: string, limit: number, windowMs: number): LimitRes
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
-const REST_URL = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
-const REST_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-
-async function redisRateLimit(key: string, limit: number, windowMs: number): Promise<LimitResult> {
+async function redisRateLimit(
+  restUrl: string,
+  restToken: string,
+  key: string,
+  limit: number,
+  windowMs: number
+): Promise<LimitResult> {
   const redisKey = `ratelimit:${key}`;
   const headers = {
-    Authorization: `Bearer ${REST_TOKEN}`,
+    Authorization: `Bearer ${restToken}`,
     "Content-Type": "application/json",
   };
-  const res = await fetch(`${REST_URL}/pipeline`, {
+  const res = await fetch(`${restUrl}/pipeline`, {
     method: "POST",
     headers,
     body: JSON.stringify([
@@ -66,7 +69,7 @@ async function redisRateLimit(key: string, limit: number, windowMs: number): Pro
 
   // First hit in this window — start the expiry.
   if (count === 1 || ttl < 0) {
-    await fetch(`${REST_URL}/pexpire/${encodeURIComponent(redisKey)}/${windowMs}`, {
+    await fetch(`${restUrl}/pexpire/${encodeURIComponent(redisKey)}/${windowMs}`, {
       method: "POST",
       headers,
       cache: "no-store",
@@ -81,9 +84,11 @@ async function redisRateLimit(key: string, limit: number, windowMs: number): Pro
 }
 
 export async function rateLimit(key: string, limit: number, windowMs: number): Promise<LimitResult> {
-  if (REST_URL && REST_TOKEN) {
+  const restUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/$/, "");
+  const restToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (restUrl && restToken) {
     try {
-      return await redisRateLimit(key, limit, windowMs);
+      return await redisRateLimit(restUrl, restToken, key, limit, windowMs);
     } catch (e) {
       // Never take the site down because the limiter is unreachable.
       logServerError("rate-limit", e);
@@ -92,15 +97,32 @@ export async function rateLimit(key: string, limit: number, windowMs: number): P
   return memoryRateLimit(key, limit, windowMs);
 }
 
-/** Best-effort client IP. On Vercel `x-vercel-forwarded-for` is set by the
- *  platform and cannot be spoofed by the caller; a raw `x-forwarded-for` can,
- *  so it is only used as a last resort (last hop). */
+const IP_PATTERN = /^[0-9a-fA-F:.]{3,45}$/;
+
+function validIp(value?: string | null): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || !IP_PATTERN.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Best-effort client IP from platform-injected headers. Prefer Vercel /
+ *  Cloudflare edge headers (which cannot be spoofed by callers), then the
+ *  rightmost proxy hop in x-forwarded-for, and only fall back to x-real-ip
+ *  when x-forwarded-for is absent (and never accept malformed strings). */
 export function clientIp(req: Request): string {
-  const vercel = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  const vercel = validIp(req.headers.get("x-vercel-forwarded-for")?.split(",")[0]);
   if (vercel) return vercel;
-  const real = req.headers.get("x-real-ip")?.trim();
-  if (real) return real;
+  const cf = validIp(req.headers.get("cf-connecting-ip"));
+  if (cf) return cf;
   const forwarded = req.headers.get("x-forwarded-for")?.split(",") ?? [];
-  const last = forwarded[forwarded.length - 1]?.trim();
-  return last || "local";
+  for (let i = forwarded.length - 1; i >= 0; i--) {
+    const hop = validIp(forwarded[i]);
+    if (hop) return hop;
+  }
+  // Only trust x-real-ip when x-forwarded-for is absent (direct proxy setup).
+  if (forwarded.length === 0) {
+    const real = validIp(req.headers.get("x-real-ip"));
+    if (real) return real;
+  }
+  return "local";
 }

@@ -1,11 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import type { BillingPeriod, PlanId } from "@/lib/plans";
-import { PLANS, toPaise } from "@/lib/plans";
+import { PLANS, TRIAL_DAYS, toPaise } from "@/lib/plans";
 import { getPlanRef, savePlanRef } from "./billing-store";
 import { ConfigurationError } from "./http";
 
-const TRIAL_DAYS = 14;
 /** Razorpay requires a finite number of cycles; 100 is effectively unlimited. */
 const TOTAL_CYCLES = 100;
 
@@ -42,8 +41,6 @@ function planKey(planId: PlanId, period: BillingPeriod, amountPaise: number): st
 const PLAN_ENV: Record<string, string> = {
   counter_6m: "RAZORPAY_PLAN_COUNTER_6M",
   counter_12m: "RAZORPAY_PLAN_COUNTER_12M",
-  multi_6m: "RAZORPAY_PLAN_MULTI_6M",
-  multi_12m: "RAZORPAY_PLAN_MULTI_12M",
 };
 
 /** Resolve a Razorpay plan id, creating the plan once if no id is pinned. */
@@ -92,6 +89,45 @@ export async function createSubscription(input: {
     notes: { businessId: input.businessId, planId: input.planId, period: input.period },
   });
   return { subscriptionId: subscription.id, keyId: config.keyId };
+}
+
+export async function cancelSubscription(
+  subscriptionId: string,
+  cancelAtCycleEnd = true
+): Promise<{ status: string; cancelledImmediately: boolean }> {
+  const rz = api(razorpayConfig());
+  try {
+    const sub = await rz.subscriptions.cancel(subscriptionId, cancelAtCycleEnd);
+    return {
+      status: sub.status,
+      cancelledImmediately: sub.status === "cancelled" && !sub.has_scheduled_changes,
+    };
+  } catch (err) {
+    // During a trial (before the first billing cycle starts), Razorpay may
+    // reject cancel_at_cycle_end=1; fall back to immediate cancellation so the
+    // user is never charged when the trial ends.
+    if (cancelAtCycleEnd) {
+      const sub = await rz.subscriptions.cancel(subscriptionId, false);
+      return { status: sub.status, cancelledImmediately: true };
+    }
+    throw err;
+  }
+}
+
+/** Constant-time HMAC check of Razorpay Checkout's subscription callback. */
+export function verifySubscriptionPaymentSignature(input: {
+  paymentId: string;
+  subscriptionId: string;
+  signature: string;
+}): boolean {
+  const { keySecret } = razorpayConfig();
+  if (!input.paymentId || !input.subscriptionId || !input.signature) return false;
+  const expected = createHmac("sha256", keySecret)
+    .update(`${input.paymentId}|${input.subscriptionId}`)
+    .digest("hex");
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(input.signature, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Constant-time HMAC check of the raw webhook body. */

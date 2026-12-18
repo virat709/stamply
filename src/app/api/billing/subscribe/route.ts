@@ -4,13 +4,13 @@ import { getStore } from "@/lib/server/select";
 import { requireOwner } from "@/lib/server/store-firestore";
 import { serverError, jsonNoStore } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/rate-limit";
-import { getBillingRecord, saveBillingRecord } from "@/lib/server/billing-store";
+import { deleteBillingRecord, getBillingRecord, saveBillingRecord } from "@/lib/server/billing-store";
 import { createSubscription } from "@/lib/server/razorpay";
 
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  planId: z.enum(["counter", "multi"]),
+  planId: z.enum(["counter"]),
   period: z.enum(["6m", "12m"]),
   businessId: z.string().min(1).max(120).optional(),
 });
@@ -41,12 +41,10 @@ export async function POST(req: Request) {
     const { planId, period, businessId } = parsed.data;
     const business = businessId
       ? businesses.find((b) => b.id === businessId)
-      : businesses.length === 1
-        ? businesses[0]
-        : undefined;
+      : businesses[0];
     if (!business) {
       return NextResponse.json(
-        { error: "Create a café in your dashboard first, then choose a plan." },
+        { error: "Set up your business profile first, then activate your 14-day free trial." },
         { status: 400 }
       );
     }
@@ -54,13 +52,14 @@ export async function POST(req: Request) {
     const existing = await getBillingRecord(business.id);
     if (existing?.status === "active") {
       return NextResponse.json(
-        { error: "This café already has an active subscription. Contact us to change plans." },
+        { error: "Your subscription is already active. Contact us to change plans." },
         { status: 409 }
       );
     }
 
-    // Record the intent before calling Razorpay. If the second save fails, the
-    // webhook can still heal this record using the "pending" subscription id.
+    // Record the intent before calling Razorpay so fast webhooks can heal the
+    // record. Roll back to the prior state if Razorpay rejects/fails so the UI
+    // never shows a false "Checkout started" banner.
     await saveBillingRecord({
       businessId: business.id,
       planId,
@@ -69,16 +68,28 @@ export async function POST(req: Request) {
       status: "pending",
       updatedAt: new Date().toISOString(),
     });
-    const checkout = await createSubscription({ planId, period, businessId: business.id });
+    let checkout: { subscriptionId: string; keyId: string };
+    try {
+      checkout = await createSubscription({ planId, period, businessId: business.id });
+    } catch (err) {
+      if (existing) {
+        await saveBillingRecord(existing);
+      } else {
+        await deleteBillingRecord(business.id);
+      }
+      throw err;
+    }
+
     await saveBillingRecord({
       businessId: business.id,
       planId,
       period,
       subscriptionId: checkout.subscriptionId,
       status: "created",
+      cancelAtPeriodEnd: false,
       updatedAt: new Date().toISOString(),
     });
-    return jsonNoStore(checkout);
+    return jsonNoStore({ ...checkout, businessId: business.id });
   } catch (e) {
     return serverError("billing:subscribe", e);
   }

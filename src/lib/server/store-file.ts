@@ -5,8 +5,9 @@ import { randomBytes } from "node:crypto";
 import type { Business, BusinessStats, Customer, ReadyRedemption, Review, StampCard, StampToken, VerificationRequest } from "@/lib/types";
 import { autoFeedback } from "@/lib/review-feedback";
 import {
-  businessKey, cardIdFor, customerIdForPhone, newStampCode, normalizePhone, safeDecode,
-  stampGuard, tokenDocId, TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
+  businessKey, canonicalPhoneDigits, cardIdFor, customerIdForPhone, newStampCode, normalizePhone,
+  OFFER_EXPIRED_MSG, phoneVariants, ruleExpired, safeDecode, stampGuard, tokenDocId,
+  TOKEN_TTL_MS, VERIFICATION_TTL_MS, type StampOptions, type Store,
 } from "./store";
 
 // Single-file store used when no Firebase service account is configured
@@ -65,11 +66,23 @@ function read(): FileDB {
   return (globalThis.__loyalkardFileDb = blank());
 }
 
-function write(db: FileDB): void {
+let writeChain: Promise<void> = Promise.resolve();
+
+function persist(db: FileDB): Promise<void> {
   globalThis.__loyalkardFileDb = db;
-  fs.mkdir(DATA_DIR, { recursive: true }).then(() =>
-    fs.writeFile(DATA_FILE, JSON.stringify(db, null, 2), "utf-8")
-  ).catch((err) => {
+  const payload = JSON.stringify(db, null, 2);
+  const run = async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const temp = `${DATA_FILE}.${process.pid}.tmp`;
+    await fs.writeFile(temp, payload, "utf-8");
+    if (typeof fs.rename === "function") {
+      await fs.rename(temp, DATA_FILE);
+    } else {
+      await fs.writeFile(DATA_FILE, payload, "utf-8");
+    }
+  };
+  writeChain = writeChain.then(run, run);
+  return writeChain.catch((err) => {
     console.error("Error writing db.json:", err);
   });
 }
@@ -94,7 +107,7 @@ async function stampLog(d: FileDB, businessId: string, customerId: string, card:
   d.visits.push({ id: uid(), customerId, businessId, timestamp: t, type: "stamp_added" });
   const c = d.customers.find((x) => x.id === customerId);
   if (c) c.lastVisitedAt = t;
-  write(d);
+  await persist(d);
   return { ...card };
 }
 
@@ -126,21 +139,8 @@ class FileStore implements Store {
       createdAt: now(),
     };
     db.businesses.push(b);
-    write(db);
+    await persist(db);
     return b;
-  }
-  async seedDemo(): Promise<void> {
-    const db = read();
-    if (!db.businesses.some((b) => b.id === "demo-cafe")) {
-      db.businesses.push({
-        id: "demo-cafe",
-        name: "Demo Café",
-        loyaltyRule: { requiredStamps: 10, rewardDescription: "Free coffee of your choice", expiresAt: null, minSpend: null },
-        profile: { reservationsEnabled: false },
-        createdAt: now(),
-      });
-      write(db);
-    }
   }
   async saveBusiness(b: Business, ownerId: string): Promise<void> {
     const db = read();
@@ -159,24 +159,20 @@ class FileStore implements Store {
     };
     existing.profile = b.profile ?? existing.profile;
     if (b.logoUrl !== undefined) existing.logoUrl = b.logoUrl;
-    write(db);
+    await persist(db);
   }
 
   async findCustomerByPhone(phone: string): Promise<Customer | null> {
-    const n = normalizePhone(phone);
+    const targetCanonical = canonicalPhoneDigits(phone);
+    const variants = new Set(phoneVariants(phone));
     const customers = read().customers;
-    // Primary: exact normalized match (e.g. "+15550102233" === "+15550102233")
-    const exact = customers.find((c) => (c.phoneNumber ?? "").replace(/[^0-9+]/g, "") === n);
-    if (exact) return exact;
-    // Fallback: exact digits only, so "+15550102233" still matches
-    // "15550102233". Never suffix-match: that can hand one customer's card to
-    // someone with a similar-looking number.
-    const queryDigits = n.replace(/\D/g, "");
-    if (queryDigits.length < 7) return null;
-    return customers.find((c) => {
-      const stored = (c.phoneNumber ?? "").replace(/\D/g, "");
-      return stored.length >= 7 && stored === queryDigits;
-    }) ?? null;
+    const idMatch = customers.find((c) => c.id === customerIdForPhone(phone));
+    if (idMatch) return idMatch;
+    if (targetCanonical.length >= 7) {
+      const canonicalMatch = customers.find((c) => canonicalPhoneDigits(c.phoneNumber) === targetCanonical);
+      if (canonicalMatch) return canonicalMatch;
+    }
+    return customers.find((c) => c.phoneNumber && variants.has(normalizePhone(c.phoneNumber))) ?? null;
   }
   async findCustomerByEmail(email: string): Promise<Customer | null> {
     return read().customers.find((c) => (c.email ?? "").toLowerCase() === email.toLowerCase()) ?? null;
@@ -187,7 +183,7 @@ class FileStore implements Store {
   async registerCustomer(input: { name?: string; phoneNumber: string }): Promise<{ customer: Customer; created: boolean }> {
     const db = read();
     const phoneNumber = normalizePhone(input.phoneNumber);
-    const existing = db.customers.find((c) => (c.phoneNumber ?? "") === phoneNumber);
+    const existing = await this.findCustomerByPhone(phoneNumber);
     if (existing) return { customer: existing, created: false };
     const c: Customer = {
       id: customerIdForPhone(phoneNumber),
@@ -200,7 +196,7 @@ class FileStore implements Store {
     const duplicate = db.customers.find((x) => x.id === c.id);
     if (duplicate) return { customer: duplicate, created: false };
     db.customers.push(c);
-    write(db);
+    await persist(db);
     return { customer: c, created: true };
   }
 
@@ -211,7 +207,7 @@ class FileStore implements Store {
     const c = db.customers.find((x) => x.id === customerId);
     if (c) {
       c.name = trimmed;
-      write(db);
+      await persist(db);
     }
   }
 
@@ -236,7 +232,7 @@ class FileStore implements Store {
     if (!card) {
       card = { id: cardIdFor(bId, customerId), businessId: bId, customerId, currentStamps: 0, totalRedemptions: 0, updatedAt: now(), ownerToken: newOwnerToken() };
       db.cards.push(card);
-      write(db);
+      await persist(db);
     }
     return card;
   }
@@ -244,11 +240,12 @@ class FileStore implements Store {
   async stampWithToken(businessId: string, code: string, customerId: string, maxOverride?: number): Promise<StampCard | string> {
     const db = read();
     const bId = businessKey(businessId);
+    const business = db.businesses.find((b) => businessKey(b.id) === bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const t = db.tokens[tokenDocId(bId, code)];
     if (!t) return "Invalid code. Ask staff for the current code.";
     if (t.used || t.invalidated) return "This code has already been used.";
     if (+new Date(t.expiresAt) < Date.now()) return "This code has expired.";
-    const business = db.businesses.find((b) => businessKey(b.id) === bId);
     const max = maxOverride ?? maxStamps(business);
     let card = db.cards.find((c) => c.id === cardIdFor(bId, customerId));
     if (!card) {
@@ -261,33 +258,27 @@ class FileStore implements Store {
     } catch (e) {
       return (e as Error).message;
     }
-    // Consume the code only after the stamp is durably written. stampGuard
-    // throws before this point, so a failed stamp never burns a valid code
-    // (and never mutates the cached in-memory record either).
-    const updated = stampLog(db, bId, customerId, card);
+    // Consume the token before persisting inside stampLog so the card stamp
+    // and token consumption land in one atomic write.
     t.used = true;
     t.usedByCustomerId = customerId;
-    write(db);
-    return updated;
+    return await stampLog(db, bId, customerId, card);
   }
 
-  addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string> {
-    return (async () => {
-      const db = read();
-      const bId = businessKey(businessId);
-      const business = db.businesses.find((b) => businessKey(b.id) === bId);
-      const max = opts?.maxStamps ?? maxStamps(business);
-      const card = db.cards.find((c) => c.id === cardIdFor(bId, customerId));
-      if (!card) return "This customer hasn't joined your stamp card yet — ask them to scan your counter QR first.";
-      try {
-        stampGuard(card, max, { skipCooldown: opts?.skipCooldown });
-      } catch (e) {
-        return (e as Error).message;
-      }
-      // stampLog applies the +1 and the audit log in one place.
-      write(db);
-      return stampLog(db, bId, customerId, card);
-    })();
+  async addStamp(businessId: string, customerId: string, opts?: StampOptions): Promise<StampCard | string> {
+    const db = read();
+    const bId = businessKey(businessId);
+    const business = db.businesses.find((b) => businessKey(b.id) === bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
+    const max = opts?.maxStamps ?? maxStamps(business);
+    const card = db.cards.find((c) => c.id === cardIdFor(bId, customerId));
+    if (!card) return "This customer hasn't joined your stamp card yet — ask them to scan your counter QR first.";
+    try {
+      stampGuard(card, max, { skipCooldown: opts?.skipCooldown });
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return await stampLog(db, bId, customerId, card);
   }
 
   async requestRewardClaim(businessId: string, cardId: string): Promise<StampCard | string> {
@@ -297,12 +288,13 @@ class FileStore implements Store {
     if (!card) return "No stamp card found for this customer.";
     if (businessKey(card.businessId) !== bId) return "This card belongs to a different restaurant.";
     const business = db.businesses.find((b) => businessKey(b.id) === bId);
+    if (ruleExpired(business?.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const max = maxStamps(business);
     if (card.currentStamps < max) return `Not enough stamps yet (${card.currentStamps}/${max}).`;
     const t = now();
     card.claimRequestedAt = card.claimRequestedAt ?? t;
     card.updatedAt = t;
-    write(db);
+    await persist(db);
     return { ...card };
   }
 
@@ -342,6 +334,7 @@ class FileStore implements Store {
     if (businessKey(card.businessId) !== bId) return "This card belongs to a different restaurant.";
     const business = db.businesses.find((b) => businessKey(b.id) === bId);
     if (!business) return "Business not found.";
+    if (ruleExpired(business.loyaltyRule)) return OFFER_EXPIRED_MSG;
     const max = maxStamps(business);
     if (card.currentStamps < max) return `Not enough stamps yet (${card.currentStamps}/${max}).`;
     card.currentStamps = 0;
@@ -349,7 +342,7 @@ class FileStore implements Store {
     card.claimRequestedAt = null;
     card.updatedAt = now();
     db.visits.push({ id: uid(), customerId: card.customerId, businessId: bId, timestamp: now(), type: "reward_redeemed" });
-    write(db);
+    await persist(db);
     return card;
   }
 
@@ -370,7 +363,7 @@ class FileStore implements Store {
     }
     const t: StampToken = { code, businessId: bId, expiresAt: new Date(Date.now() + TOKEN_TTL_MS).toISOString(), used: false };
     db.tokens[tokenDocId(bId, code)] = t;
-    write(db);
+    await persist(db);
     return t;
   }
   async getToken(businessId: string, code: string): Promise<StampToken | null> {
@@ -390,7 +383,7 @@ class FileStore implements Store {
       expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS).toISOString(),
     };
     db.verifications[v.id] = v;
-    write(db);
+    await persist(db);
     return v;
   }
   async getVerification(id: string): Promise<VerificationRequest | null> {
@@ -411,7 +404,7 @@ class FileStore implements Store {
     if (v.status !== "pending") return "This request was already handled.";
     if (+new Date(v.expiresAt) < Date.now()) {
       v.status = "rejected";
-      write(db);
+      await persist(db);
       return "This request has expired — ask the customer to scan again.";
     }
     // addStamp runs synchronously here and re-checks the cooldown, so a double
@@ -419,7 +412,7 @@ class FileStore implements Store {
     const res = await this.addStamp(bId, v.customerId);
     if (typeof res === "string") return res;
     v.status = "approved";
-    write(db);
+    await persist(db);
     return res;
   }
 
@@ -492,7 +485,7 @@ class FileStore implements Store {
       createdAt: now(),
     };
     db.reviews.push(review);
-    write(db);
+    await persist(db);
     return { review, bonus };
   }
   async listReviews(businessId: string): Promise<Review[]> {

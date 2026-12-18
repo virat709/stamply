@@ -10,7 +10,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: number;
   }> = [
     { path: "/", changeFrequency: "weekly", priority: 1 },
-    { path: "/pricing", changeFrequency: "monthly", priority: 0.8 },
+    { path: "/loyal-card-india", changeFrequency: "weekly", priority: 0.9 },
+    { path: "/cafe-loyalty-card-india", changeFrequency: "monthly", priority: 0.85 },
+    { path: "/restaurant-loyalty-card-india", changeFrequency: "monthly", priority: 0.85 },
+    { path: "/pricing", changeFrequency: "monthly", priority: 0.85 },
     { path: "/about", changeFrequency: "monthly", priority: 0.7 },
     { path: "/contact", changeFrequency: "monthly", priority: 0.6 },
     { path: "/security", changeFrequency: "monthly", priority: 0.6 },

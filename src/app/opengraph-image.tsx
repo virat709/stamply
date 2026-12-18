@@ -6,7 +6,7 @@ import { join } from "node:path";
 const logoPng = readFileSync(join(process.cwd(), "public/logo-512.png"));
 const logoSrc = `data:image/png;base64,${logoPng.toString("base64")}`;
 
-export const alt = "Loyalkard — digital stamp cards for cafés, restaurants and retail";
+export const alt = "Loyalkard — Digital loyal cards and QR stamp cards for India";
 export const size = {
   width: 1200,
   height: 630,
@@ -40,18 +40,18 @@ export default function Image() {
           <div style={{ display: "flex", flexDirection: "column", marginLeft: 18 }}>
             <span style={{ fontSize: 30, fontWeight: 700 }}>Loyalkard</span>
             <span style={{ fontSize: 16, color: "#d4af37", letterSpacing: 5 }}>
-              DIGITAL STAMP CARDS
+              DIGITAL LOYAL CARDS · INDIA
             </span>
           </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", flexDirection: "column", fontSize: 70, fontWeight: 800, lineHeight: 1.08, letterSpacing: -2 }}>
-            <span>Digital stamp cards</span>
+            <span>Digital loyal cards</span>
             <span style={{ color: "#f0d98c" }}>that make loyalty feel like gold.</span>
           </div>
           <div style={{ display: "flex", marginTop: 30, fontSize: 25, color: "#c9c4b8" }}>
-            One scan to join · No app download · Fraud-proof stamps
+            One scan to join · No app download · 14-day free trial in India
           </div>
         </div>
 
